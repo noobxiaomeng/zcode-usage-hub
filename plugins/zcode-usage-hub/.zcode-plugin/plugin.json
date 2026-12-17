@@ -41,7 +41,7 @@
     }
   },
   "slots": {
-    "composer.status": [{ "id": "usage", "icon": "activity", "target": { "command": "open-usage-dashboard" } }]
+    "composer.status": [{ "id": "usage", "icon": "clock", "order": -1, "target": { "command": "open-usage-dashboard" } }]
   },
   "userConfig": {
     "bigmodelApiKey": {

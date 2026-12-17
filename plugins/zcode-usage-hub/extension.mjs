@@ -1,10 +1,10 @@
-// ZCode 用量与额度：输入框底栏状态条（轮数 · tok/s · TTFT · 额度）+ hover 卡片 + 面板。
+// ZCode 用量与额度：输入框底栏会话胶囊（轮数 · 步数 · tok/s）+ hover 卡片 + 面板。
 // 数据只读：本地 usage 库 + 各厂商额度接口；任何数据源失败都只降级显示，不影响客户端。
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { defaultDbPath } from "./scripts/db.mjs";
 import { readSessionSnapshot } from "./scripts/stats.mjs";
-import { pickCopy, statusText, tooltipText } from "./scripts/format.mjs";
+import { pickCopy, sessionStatusText, sessionTooltipText } from "./scripts/format.mjs";
 import { candidateProviderConfigPaths, findProviderConfig, loadProviderRules } from "./scripts/credentials.mjs";
 import { createQuotaService } from "./scripts/quota.mjs";
 
@@ -133,21 +133,16 @@ export async function activate(ctx) {
     const rate = live?.rate ?? turn?.tps ?? null;
     const ttftMs = live?.ttftMs ?? turn?.ttftMs ?? null;
     return {
-      text: statusText({ turns: snapshot?.turns.total ?? null, rate, ttftMs, quota: result?.ok ? result : null }, copy),
-      tooltip: tooltipText({
+      text: sessionStatusText({ turns: snapshot?.turns.total ?? null, steps: snapshot?.session.requests ?? 0, rate }, copy),
+      tooltip: sessionTooltipText({
         turns: snapshot ? snapshot.turns.total : DASH,
-        segments: turn?.segments ?? 0,
+        turnSteps: turn?.segments ?? 0,
         streaming: live?.streaming === true,
         rate,
         peakTps: turn?.peakTps ?? null,
         avgTps: turn?.avgTps ?? null,
         ttftMs,
         elapsedMs: turn?.elapsedMs ?? null,
-        inputTokens: turn?.inputTokens ?? null,
-        outputTokens: turn?.outputTokens ?? null,
-        cacheReadTokens: turn?.cacheReadTokens ?? null,
-        cacheHitRate: turn?.cacheHitRate ?? null,
-        session: snapshot?.session ?? null,
         quotas: result?.ok ? [result] : [],
         quotaNote: quotaNote(state, result, state?.providerId ? quota.sourceFor(state.providerId) : undefined),
       }, copy),
