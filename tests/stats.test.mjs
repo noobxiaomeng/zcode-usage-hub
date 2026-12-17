@@ -173,9 +173,10 @@ test("subagents summarise the session's subagent_child descendants, completed ro
   // 嵌套的子代理也算（只经由 subagent_child 向下）
   fx.addSession("sub-2", "/w", 0, { parentId: "sub-1", taskType: "subagent_child" });
   fx.addRequest("sub-2", "t1", segment({ querySource: "subagent", input: 1000, output: 50 }));
-  // 工作流子会话、fork 与 fork 名下的子代理都不算；没有任何请求行的子代理不算「一个」
+  // 工作流子会话、fork 与 fork 名下的子代理都不算（哪怕工作流子会话名下混进一行 subagent）；没有任何请求行的子代理不算「一个」
   fx.addSession("wf-1", "/w", 0, { parentId: s, taskType: "workflow_child" });
   fx.addRequest("wf-1", "t1", segment({ querySource: "workflow_child", input: 8888, output: 8888 }));
+  fx.addRequest("wf-1", "t1", segment({ querySource: "subagent", input: 5555, output: 5555 }));
   fx.addSession("fork-1", "/w", 0, { parentId: s, taskType: "fork" });
   fx.addSession("sub-fork", "/w", 0, { parentId: "fork-1", taskType: "subagent_child" });
   fx.addRequest("sub-fork", "t1", segment({ querySource: "subagent", input: 7777, output: 7777 }));
