@@ -55,31 +55,50 @@ test("sparkBars maps values onto eight levels and keeps gaps", () => {
   assert.equal(sparkBars([]), "");
 });
 
-test("textWidth stays within 3% below and 5% above measured DirectWrite widths", () => {
-  // 实测值来自 reports/width-table.md（Segoe UI / Microsoft YaHei UI，12px）
-  const samples = [["1 轮 67 步 · 130 tok/s", 112.0], ["1轮67步 · 130tok/s", 98.8], ["6.4M tok · 缓存命中 99%", 129.9],
-    ["6.4M tok · 命中率 99%", 117.9], ["轮3 · 64.2tok/s · 首字2.7s · ¥0.61", 167.9], ["138.2 tok/s", 58.6],
-    ["1 turn 67 steps · 130 tok/s", 137.4], ["6.4M tok · 99% cached", 119.2], ["— tok · 命中率 —%", 102.6]];
+test("textWidth never underestimates and stays within 1% above what Chromium renders in the host font stack", () => {
+  // 实测值来自无头 Chromium 复刻的宿主胶囊（字体栈 ui-sans-serif, system-ui；中文 Windows 上拉丁字符也是微软雅黑），12px。
+  const samples = [["1 轮 67 步 · 130 tok/s", 119.64], ["1轮67步 · 130tok/s", 105.44], ["6.4M tok · 命中率 99%", 125.06], ["6.4M tok · 命中 99%", 113.06],
+    ["8 轮 444 步 · 183 tok/s", 126.67], ["115.4M tok · 命中 98%", 127.14], ["11轮384步 · 103tok/s", 119.52], ["37轮3959步 · 109tok/s", 126.55],
+    ["— tok · 命中率 —%", 108.23], ["— tok · —% hit", 87.28], ["— 轮 · — tok/s", 84.23], ["0 tok", 29.13], ["11 turns · 103 tok/s", 110.88],
+    ["1 turn 67 steps · 130 tok/s", 149.41], ["1 turn · 130 tok/s", 98.28], ["999.9M tok · 命中 100%", 134.19], ["1B tok · 命中 100%", 105.98],
+    ["999.9k tok · 100% hit", 120.05], ["999 turns · 999.9 tok/s", 127.83], ["12轮345步 · 67tok/s", 112.47], ["12轮3456步 · 67tok/s", 119.52],
+    ["轮3 · 64.2tok/s · 首字2.7s · ¥0.61", 179.78]];
   for (const [text, measured] of samples) {
-    assert.ok(textWidth(text) >= measured * 0.97 && textWidth(text) <= measured * 1.05, `${text}: ${textWidth(text)} vs ${measured}`);
+    assert.ok(textWidth(text) >= measured && textWidth(text) <= measured * 1.01, `${text}: ${textWidth(text)} vs ${measured}`);
   }
 });
 
+test("the chip budget stays inside the host's 128px text box even one font step above the default", () => {
+  // 宿主文字区用无头 Chromium 实测为 128px（160 − 2px 边框 − 12px 内边距 − 14px 图标 − 4px 间距），界面字号调大后也不再变宽。
+  // 128 × 12 / 13 ≈ 118：界面字号从 14 调到 15（文字 13px）时依然放得下。
+  assert.equal(STATUS_PX, 118);
+});
+
 test("the session chip shows turns, steps and a rounded rate within the width budget", () => {
-  assert.equal(sessionStatusText({ turns: 1, steps: 67, rate: 130.4 }, zh), "1 轮 67 步 · 130 tok/s");
+  assert.equal(sessionStatusText({ turns: 1, steps: 67, rate: 130.4 }, zh), "1轮67步 · 130tok/s");
   assert.equal(sessionStatusText({ turns: 1, steps: 67, rate: 130.4 }, en), "1 turn · 130 tok/s");
   assert.equal(sessionStatusText({ turns: 3, steps: 0, rate: 64.2 }, zh), "3 轮 · 64 tok/s");
   assert.equal(sessionStatusText({ turns: 3, steps: 0, rate: 64.2 }, en), "3 turns · 64 tok/s");
   assert.equal(sessionStatusText({ turns: 999, steps: 9999, rate: 999 }, zh), "999 轮 · 999 tok/s");
   assert.equal(sessionStatusText({ turns: 12, steps: 345, rate: 8.46 }, zh), "12轮345步 · 8.5tok/s");
+  // 位数一多就先去掉数字间的空格，再去掉「·」两侧的空格；上千步再改用 k 记法（先三位有效数字、后取整）。尽量不丢步数
+  assert.equal(sessionStatusText({ turns: 8, steps: 444, rate: 183.4 }, zh), "8轮444步 · 183tok/s");
+  assert.equal(sessionStatusText({ turns: 11, steps: 384, rate: 91.6 }, zh), "11轮384步 · 92tok/s");
+  assert.equal(sessionStatusText({ turns: 11, steps: 384, rate: 103.4 }, zh), "11轮384步·103tok/s");
+  assert.equal(sessionStatusText({ turns: 37, steps: 1234, rate: 109.2 }, zh), "37轮1.2k步·109tok/s");
+  assert.equal(sessionStatusText({ turns: 37, steps: 3959, rate: 109.2 }, zh), "37轮4k步 · 109tok/s");
+  assert.equal(sessionStatusText({ turns: 37, steps: 12_345, rate: 109.2 }, zh), "37轮12k步·109tok/s");
+  assert.equal(sessionStatusText({ turns: 1234, steps: 1_234_567, rate: 999.9 }, zh), "1234 轮 · 1000 tok/s");
   assert.equal(sessionStatusText({ turns: 3, steps: 0, rate: 1120 }, zh), "3 轮 · 1.1k tok/s");
   assert.equal(sessionStatusText({ turns: null, steps: null, rate: null }, zh), "— 轮 · — tok/s");
 });
 
 test("the token chip shows total tokens and the cache hit rate, shortening only when needed", () => {
-  assert.equal(tokenStatusText({ totalTokens: 6_400_000, cacheHitRate: 0.99 }, zh), "6.4M tok · 命中率 99%");
+  assert.equal(tokenStatusText({ totalTokens: 6_400_000, cacheHitRate: 0.99 }, zh), "6.4M tok · 命中 99%");
   assert.equal(tokenStatusText({ totalTokens: 6_400_000, cacheHitRate: 0.99 }, en), "6.4M tok · 99% hit");
-  assert.equal(tokenStatusText({ totalTokens: 22_545_900, cacheHitRate: 0.956 }, zh), "22.5M tok · 命中 96%");
+  // 总量大时先让出「命中率」与数字前的空格，再让出小数；命中率不丢
+  assert.equal(tokenStatusText({ totalTokens: 22_545_900, cacheHitRate: 0.956 }, zh), "22.5M tok · 命中96%");
+  assert.equal(tokenStatusText({ totalTokens: 115_400_000, cacheHitRate: 0.98 }, zh), "115M tok · 命中 98%");
   assert.equal(tokenStatusText({ totalTokens: 999_900_000, cacheHitRate: 1 }, zh), "1B tok · 命中 100%");
   assert.equal(tokenStatusText({ totalTokens: null, cacheHitRate: null }, zh), "— tok · 命中率 —%");
 });

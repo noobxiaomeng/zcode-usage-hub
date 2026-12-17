@@ -45,30 +45,32 @@ export function sparkBars(values) {
 // 轮数十万以内显示精确值，超出才紧凑化。
 const formatTurns = (turns) => (turns < 100_000 ? String(turns) : compact(turns));
 
-// 宿主把底栏胶囊限制为「图标 + 单行文字」、整项最宽 160px，文字区约 130px；界面字号默认 14px 时文字是 12px。
-// 预算按文字放大到 13px 也不截断来定：130 × 12 / 13 ≈ 120。
-export const STATUS_PX = 120;
+// 宿主把底栏胶囊限制为「图标 + 单行文字」、整项最宽 160px；文字区实测 128px（160 − 2px 边框 − 12px 内边距 − 14px 图标 − 4px 间距），
+// 界面字号调大后也不再变宽。预算 128 × 12 / 13 ≈ 118：默认界面字号（文字 12px）下离文字区还有 10px，
+// 界面字号调大一档到 15px（文字 13px）时依然放得下；估算只高估 0.2% ~ 0.7%。
+export const STATUS_PX = 118;
 
-// Segoe UI 12px 的逐字符实测宽度，单位 0.1px、向上取整，码点 32–126。
+// 12px 下逐字符的显示宽度，单位 0.01px、向上取整，码点 32–126。宿主字体栈是 ui-sans-serif / system-ui：
+// 中文 Windows 上拉丁字符也走微软雅黑，比 Segoe UI 宽约 7%，所以每个字符取两者中较宽的（无头 Chromium 实测）。
 const ASCII_WIDTHS = [
-  34, 35, 48, 71, 65, 99, 96, 28, 37, 37, 50, 83, 26, 48, 26, 47,
-  65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 26, 26, 83, 83, 83, 54, 115,
-  78, 69, 75, 85, 61, 59, 83, 86, 32, 43, 70, 57, 108, 90, 91, 68, 91, 72, 64, 63, 83, 75, 113, 71, 67, 69,
-  37, 46, 37, 83, 50, 33,
-  62, 71, 56, 71, 63, 38, 71, 68, 30, 30, 60, 30, 104, 68, 71, 71, 71, 42, 51, 41, 68, 58, 87, 56, 59, 55,
-  37, 29, 37, 83,
+  357, 375, 524, 768, 705, 1069, 1046, 308, 402, 402, 547, 891, 290, 521, 290, 515,
+  705, 705, 705, 705, 705, 705, 705, 705, 705, 705, 290, 290, 891, 891, 891, 580,
+  1238, 846, 754, 804, 915, 661, 638, 894, 929, 354, 477, 763, 618, 1174, 977, 979,
+  735, 979, 785, 694, 705, 897, 813, 1222, 775, 725, 746, 402, 500, 402, 891, 540,
+  355, 665, 768, 604, 769, 682, 418, 769, 740, 321, 336, 655, 321, 1125, 741, 765,
+  768, 769, 460, 557, 449, 741, 632, 949, 610, 636, 591, 402, 324, 402, 891,
 ];
 // 会出现在文案里的少数非 ASCII 符号（同样实测）；汉字、全角标点、箭头及其余未知字符一律按 12px。
-const SYMBOL_WIDTHS = new Map([[0x00a5, 65], [0x00b7, 26], [0x2013, 65], [0x2014, 130], [0x2026, 98]]);
+const SYMBOL_WIDTHS = new Map([[0x00a5, 705], [0x00b7, 290], [0x2013, 649], [0x2014, 1297], [0x2026, 977], [0x2192, 1200]]);
 
 // 估算一段文字在底栏里的显示宽度（12px 界面文字下的像素）。只会高估、不会低估。
 export function textWidth(text) {
   let total = 0;
   for (const char of String(text)) {
     const code = char.codePointAt(0);
-    total += code < 128 ? ASCII_WIDTHS[code - 32] : SYMBOL_WIDTHS.get(code) ?? 121;
+    total += code < 128 ? ASCII_WIDTHS[code - 32] : SYMBOL_WIDTHS.get(code) ?? 1200;
   }
-  return Math.round(total) / 10;
+  return Math.round(total) / 100;
 }
 
 const rateLabel = (rate) => (!Number.isFinite(rate) ? DASH : rate < 10 ? rate.toFixed(1) : rate < 1000 ? String(Math.round(rate)) : compact(rate));
@@ -81,11 +83,13 @@ function fitStatus(candidates) {
   return candidates.find(fits) ?? `${candidates[0].slice(0, STATUS_MAX - 1)}…`;
 }
 
-// 会话胶囊：轮数、步数（没有就不显示）、速率。
+// 会话胶囊：轮数、步数（没有就不显示）、速率。上千的步数另备两种 k 记法（三位有效数字、取整），精确值放不下时依次退让，尽量保住步数。
 export function sessionStatusText({ turns, steps, rate }, copy) {
+  const exact = Number.isFinite(steps) && steps > 0 ? String(steps) : null;
+  const labels = exact ? [exact, steps >= 1000 ? compact(steps) : null, steps >= 1000 ? compactWhole(steps) : null] : [];
   return fitStatus(copy.sessionCandidates({
     turns: turns == null ? DASH : formatTurns(turns),
-    steps: Number.isFinite(steps) && steps > 0 ? String(steps) : null,
+    stepLabels: [...new Set(labels.filter(Boolean))],
     rate: rateLabel(rate),
   }));
 }
@@ -111,16 +115,22 @@ function quotaRow(view, copy, { detail = false, note = true, legend = true } = {
 const count = (value) => (Number.isFinite(value) ? compact(value) : DASH);
 const hitRate = (value) => `${formatPercent(value)}%`;
 
+// 中文：同一步数写法由宽到窄（数字与「轮 / 步」之间留空格 → 不留 → 连「·」两侧也不留），再换更短的步数写法。
+const zhStepForms = ({ turns, steps, rate }) => [
+  `${turns} 轮 ${steps} 步 · ${rate} tok/s`, `${turns}轮${steps}步 · ${rate}tok/s`, `${turns}轮${steps}步·${rate}tok/s`,
+];
+
 const chinese = {
   lang: "zh",
-  sessionCandidates: ({ turns, steps, rate }) => [
-    `${turns} 轮${steps ? ` ${steps} 步` : ""} · ${rate} tok/s`,
-    ...(steps ? [`${turns}轮${steps}步 · ${rate}tok/s`] : []),
-    `${turns} 轮 · ${rate} tok/s`,
-    `${rate} tok/s`,
+  sessionCandidates: (view) => [
+    ...view.stepLabels.flatMap((steps) => zhStepForms({ ...view, steps })),
+    `${view.turns} 轮 · ${view.rate} tok/s`,
+    `${view.rate} tok/s`,
   ],
+  // 由宽到窄：「命中率」→「命中」→ 去掉数字前的空格；总 token 的小数最后才让出
   tokenCandidates: ({ total, shortTotal, hit }) => [
-    `${total} tok · 命中率 ${hit}%`, `${total} tok · 命中 ${hit}%`, `${shortTotal} tok · 命中 ${hit}%`, `${total} tok`,
+    `${total} tok · 命中率 ${hit}%`, `${total} tok · 命中 ${hit}%`, `${total} tok · 命中${hit}%`,
+    `${shortTotal} tok · 命中 ${hit}%`, `${shortTotal} tok · 命中${hit}%`, `${total} tok`,
   ],
   noTokens: "— tok · 命中率 —%",
   noQuota: "额度 —",
@@ -143,8 +153,9 @@ const chinese = {
 // 英文卡片与中文同为 4 行，速率行不带均速。
 const english = {
   lang: "en",
-  sessionCandidates: ({ turns, steps, rate }) => {
+  sessionCandidates: ({ turns, stepLabels, rate }) => {
     const word = turns === "1" ? "turn" : "turns";
+    const steps = stepLabels[0];
     return [
       `${turns} ${word}${steps ? ` ${steps} steps` : ""} · ${rate} tok/s`,
       ...(steps ? [`${turns} ${word} ${steps} steps · ${rate}tok/s`] : []),
