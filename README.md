@@ -2,7 +2,7 @@
 
 ZCode 桌面端原生插件：在输入框底栏常驻两个胶囊——**会话胶囊**「`1轮67步 · 130tok/s`」与 **Token 胶囊**「`6.4M tok · 命中 99%`」。悬停看详情（速率、耗时、本轮 / 会话 token、剩余额度），点击打开面板，`/usage` 输出文字报告。需 ZCode ≥ 3.18.2（扩展 API 1.4.0）。
 
-A native ZCode Desktop extension pair: a **session chip** (`1轮67步 · 130tok/s`) and a **token chip** (`6.4M tok · 命中 99%`) in the composer status slot, with hover cards (rate, timing, turn / session tokens, remaining quota), dashboards and a `/usage` command.
+A native ZCode Desktop extension pair: a **session chip** (`1轮67步 · 130tok/s`) and a **token chip** (`6.4M tok · 命中 99%`) in the composer status slot, with hover cards (rate, timing, turn / session tokens, remaining quota), dashboards and a `/usage` command. In the English UI the session chip shows turns and tok/s (`1 turn · 130 tok/s`).
 
 ```
 [🕐 1轮67步 · 130tok/s]  [🗄 6.4M tok · 命中 99%]
@@ -12,8 +12,9 @@ A native ZCode Desktop extension pair: a **session chip** (`1轮67步 · 130tok/
 
 ## 功能
 
-- **会话胶囊**（`zcode-usage-hub`）：轮数、步数、速率（生成中为实时估算，结束后为该请求的实测值）；放不下时依次去掉数字间的空格、去掉「·」两侧的空格、上千步改用 k 记法、省略步数、省略轮数
-- **Token 胶囊**（`zcode-usage-tokens`）：会话总 token（输入 + 输出）与缓存命中率；放不下时依次把「命中率」缩成「命中」、去掉「命中」后面的空格、去掉总 token 的小数
+- **会话胶囊**（`zcode-usage-hub`）：轮数、步数、速率（生成中为实时估算，结束后为该请求的实测值）；放不下时依次去掉数字间的空格、去掉「·」两侧的空格、上千步改用 k 记法、省略步数、省略轮数。英文界面单词太长，只显示轮数与速率，步数在悬停卡片与面板里看
+- **Token 胶囊**（`zcode-usage-tokens`）：会话总 token（输入 + 输出）与缓存命中率；放不下时依次把「命中率」缩成「命中」、去掉「命中」后面的空格、把总 token 取整。英文界面形如 `22.5M tok · 96% hit`
+- 「步」= 已完成的一次模型请求，进行中的那一步不计；胶囊、悬停卡片、`/usage` 与面板是同一口径
 - 两个胶囊的文案长度按宿主实际字体的实测宽度控制（无头 Chromium 量出来的），默认界面字号与调大一档（15px）下都不会被宿主截断；调到 16px 及以上时，宿主不会加宽胶囊，较长的文案会被截断
 - 悬停卡片：会话胶囊显示本轮步数、峰值 / 均速、首字延迟、耗时、当前 provider 的剩余额度；Token 胶囊显示本轮与会话的输入 / 输出 / 缓存命中 token 数及命中率；生成过程中行数固定不闪动
 - 面板：KPI、本轮明细（输入 / 输出 / 思考 / 缓存命中）与走势、会话累计与合计、额度窗口剩余与重置倒计时、配置表单；伴生插件另有一个只含 token 的精简面板
@@ -52,7 +53,7 @@ node <ZCode 安装目录>/resources/glm/zcode.cjs plugins marketplace add noobxi
 
 ```bash
 npm test          # 即 node --test tests/*.test.mjs，临时 SQLite 夹具，不读真实数据
-npm run sync      # 把主插件的 scripts/ 与 dashboard/ 同步到伴生插件
+npm run sync      # 把主插件的 scripts/db.mjs、stats.mjs、format.mjs 与 dashboard/index.html 同步到伴生插件
 ```
 
 ## 更新记录
