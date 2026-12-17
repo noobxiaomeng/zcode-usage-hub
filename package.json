@@ -1,6 +1,6 @@
 {
   "name": "zcode-usage-hub",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Composer chips for ZCode Desktop: session turns, steps and tok/s, plus session tokens and cache hit rate.",
   "license": "MIT",
