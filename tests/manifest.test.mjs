@@ -4,9 +4,9 @@ import { test } from "node:test";
 
 const read = (path) => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), "utf8"));
 
-test("the marketplace lists both plugins with versions matching their manifests", () => {
+test("the marketplace lists all three plugins with versions matching their manifests", () => {
   const market = read("marketplace.json");
-  assert.deepEqual(market.plugins.map((plugin) => plugin.name), ["zcode-usage-hub", "zcode-usage-tokens"]);
+  assert.deepEqual(market.plugins.map((plugin) => plugin.name), ["zcode-usage-hub", "zcode-usage-tokens", "zcode-usage-subagents"]);
   for (const plugin of market.plugins) {
     const manifest = read(`${plugin.source}/.zcode-plugin/plugin.json`);
     assert.equal(plugin.version, manifest.version, plugin.name);
@@ -19,16 +19,33 @@ test("the marketplace lists both plugins with versions matching their manifests"
   assert.equal(read("package.json").version, read("plugins/zcode-usage-hub/.zcode-plugin/plugin.json").version);
 });
 
-test("the two plugins each contribute exactly one composer chip, session first", () => {
-  const [session] = read("plugins/zcode-usage-hub/.zcode-plugin/plugin.json").slots["composer.status"];
-  const [tokens] = read("plugins/zcode-usage-tokens/.zcode-plugin/plugin.json").slots["composer.status"];
-  assert.equal(session.icon, "clock");
-  assert.equal(tokens.icon, "database");
-  assert.ok(session.order < tokens.order);
+const PLUGINS = ["zcode-usage-hub", "zcode-usage-tokens", "zcode-usage-subagents"];
+const manifestOf = (name) => read(`plugins/${name}/.zcode-plugin/plugin.json`);
+
+test("the three plugins each contribute exactly one composer chip, session first", () => {
+  const chips = PLUGINS.map((name) => {
+    const items = manifestOf(name).slots["composer.status"];
+    assert.equal(items.length, 1, name);
+    return items[0];
+  });
+  const [session, tokens, subagents] = chips;
+  assert.deepEqual(chips.map((chip) => chip.icon), ["clock", "database", "bot"]);
+  assert.ok(session.order < tokens.order && tokens.order < subagents.order);
+  // 每个胶囊点的命令由同一个插件自己贡献
+  for (const [index, name] of PLUGINS.entries()) {
+    assert.ok(manifestOf(name).extension.contributes.commands.some((command) => command.id === chips[index].target.command), name);
+  }
   // 宿主只认这 24 个图标名；图标表以 ZCode 4.2.1 的渲染代码为准
   const allowed = ["activity", "bell", "bot", "chart-bar", "chart-pie", "pie-chart", "clock", "cpu", "database", "eye", "file-text", "gauge", "git-branch",
     "git-merge", "git-pull-request", "globe", "info", "layers", "list", "log-in", "log-out", "message-square", "puzzle", "sparkles", "terminal", "timer", "zap"];
-  assert.ok(allowed.includes(session.icon) && allowed.includes(tokens.icon));
+  for (const chip of chips) assert.ok(allowed.includes(chip.icon), chip.icon);
+});
+
+test("the subagent companion exposes one command and one view, and no settings", () => {
+  const subagents = manifestOf("zcode-usage-subagents");
+  assert.equal(subagents.userConfig, undefined);
+  assert.deepEqual(subagents.extension.contributes.commands.map((command) => command.id), ["open-subagent-panel"]);
+  assert.deepEqual(subagents.extension.contributes.views.map((view) => view.id), ["subagent-panel"]);
 });
 
 test("the token companion exposes exactly one setting: the boolean subagent switch", () => {
