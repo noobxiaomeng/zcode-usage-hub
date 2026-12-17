@@ -32,7 +32,7 @@ export function createUsageDb({ turnUsage = true, sessionIndex = true, modelUsag
       CREATE INDEX turn_usage_session_idx ON turn_usage(session_id, turn_id)`);
   }
   db.exec(`CREATE TABLE session (id TEXT PRIMARY KEY, parent_id TEXT, directory TEXT NOT NULL,
-    time_updated INTEGER NOT NULL, time_deleted INTEGER)`);
+    time_updated INTEGER NOT NULL, time_deleted INTEGER, task_type TEXT)`);
 
   let sequence = 0;
   return {
@@ -41,8 +41,8 @@ export function createUsageDb({ turnUsage = true, sessionIndex = true, modelUsag
     addTurn(sessionId, turnId, status, startedAt, completedAt) {
       db.prepare("INSERT INTO turn_usage VALUES (?, ?, ?, ?, ?)").run(sessionId, turnId, status, startedAt, completedAt);
     },
-    addSession(id, directory, timeUpdated, { parentId = null, deleted = 0 } = {}) {
-      db.prepare("INSERT INTO session VALUES (?, ?, ?, ?, ?)").run(id, parentId, directory, timeUpdated, deleted);
+    addSession(id, directory, timeUpdated, { parentId = null, deleted = 0, taskType = null } = {}) {
+      db.prepare("INSERT INTO session VALUES (?, ?, ?, ?, ?, ?)").run(id, parentId, directory, timeUpdated, deleted, taskType);
     },
     addUserMessage(sessionId, at, { synthetic = false } = {}) {
       db.prepare("INSERT INTO message VALUES (?, ?, ?, ?, ?, ?)").run(`msg-${++sequence}`, sessionId, at, at, JSON.stringify({ role: "user", synthetic }), sequence);

@@ -161,3 +161,48 @@ test("prepare drops INDEXED BY when the session index is missing", (t) => {
   assert.equal(getSessionSnapshot(fx.db, "sess-a").turn.segments, 1);
   assert.equal(prepare(fx.db, "SELECT COUNT(*) n FROM model_usage INDEXED BY model_usage_session_turn_idx WHERE session_id = ?").get("sess-a").n, 1);
 });
+
+test("subagents summarise the session's subagent_child descendants, completed rows only", (t) => {
+  const fx = fixture(t);
+  const s = "sess-a";
+  fx.addSession(s, "/w", 0, { taskType: "interactive" });
+  fx.addRequest(s, "t1", segment({ input: 1000, output: 100 }));
+  fx.addSession("sub-1", "/w", 0, { parentId: s, taskType: "subagent_child" });
+  fx.addRequest("sub-1", "t1", segment({ querySource: "subagent", input: 5000, output: 300, cacheRead: 4000 }));
+  fx.addRequest("sub-1", "t1", segment({ querySource: "subagent", status: "cancelled", input: 9999, output: 9999 }));
+  // 嵌套的子代理也算（只经由 subagent_child 向下）
+  fx.addSession("sub-2", "/w", 0, { parentId: "sub-1", taskType: "subagent_child" });
+  fx.addRequest("sub-2", "t1", segment({ querySource: "subagent", input: 1000, output: 50 }));
+  // 工作流子会话、fork 与 fork 名下的子代理都不算；没有任何请求行的子代理不算「一个」
+  fx.addSession("wf-1", "/w", 0, { parentId: s, taskType: "workflow_child" });
+  fx.addRequest("wf-1", "t1", segment({ querySource: "workflow_child", input: 8888, output: 8888 }));
+  fx.addSession("fork-1", "/w", 0, { parentId: s, taskType: "fork" });
+  fx.addSession("sub-fork", "/w", 0, { parentId: "fork-1", taskType: "subagent_child" });
+  fx.addRequest("sub-fork", "t1", segment({ querySource: "subagent", input: 7777, output: 7777 }));
+  fx.addSession("empty", "/w", 0, { parentId: s, taskType: "subagent_child" });
+  // 只有失败请求的子代理也算「一个」，token 为 0
+  fx.addSession("sub-err", "/w", 0, { parentId: s, taskType: "subagent_child" });
+  fx.addRequest("sub-err", "t1", segment({ querySource: "subagent", status: "error", input: 9999, output: 9999 }));
+  const { session, subagents } = getSessionSnapshot(fx.db, s);
+  assert.deepEqual(subagents, { sessions: 3, requests: 2, inputTokens: 6000, outputTokens: 350, reasoningTokens: 0, cacheReadTokens: 4000, cacheHitRate: 2 / 3, totalTokens: 6350 });
+  assert.equal(session.totalTokens, 1100); // 主会话口径不变
+});
+
+test("a session without subagents reports zeros", (t) => {
+  const fx = fixture(t);
+  fx.addSession("sess-a", "/w", 0, { taskType: "interactive" });
+  assert.deepEqual(getSessionSnapshot(fx.db, "sess-a").subagents, { sessions: 0, requests: 0, inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheReadTokens: 0, cacheHitRate: null, totalTokens: 0 });
+});
+
+test("a database that cannot describe subagents degrades to null without losing the snapshot", (t) => {
+  const fx = fixture(t);
+  fx.addRequest("sess-a", "t1", segment({ input: 1000, output: 100 }));
+  fx.db.exec("ALTER TABLE session DROP COLUMN task_type");
+  const errors = [];
+  const snapshot = getSessionSnapshot(fx.db, "sess-a", { onError: (error) => errors.push(error) });
+  assert.equal(snapshot.subagents, null);
+  assert.equal(snapshot.session.totalTokens, 1100);
+  assert.equal(errors.length, 1);
+  fx.db.exec("DROP TABLE session");
+  assert.equal(getSessionSnapshot(fx.db, "sess-a").subagents, null);
+});
