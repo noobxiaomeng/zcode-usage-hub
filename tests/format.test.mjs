@@ -291,12 +291,38 @@ test("the subagent hover card lists steps and tokens and always fits", () => {
   const english = subagentTooltipText({ subagents }, en).split("\n");
   assert.equal(english[0], "Subagents 4 · 195 steps");
   assert.equal(english.at(-1), "Open subagent panel →");
-  // 离谱数值：卡片靠让行保持在上限内
-  const huge = { sessions: 999999, requests: 999999, inputTokens: 9.9e15, outputTokens: 9.9e15, reasoningTokens: 9.9e15,
-    cacheReadTokens: 9.9e15, cacheHitRate: 0.9999, totalTokens: 1.9e16 };
-  for (const copy of [zh, en]) assert.ok(subagentTooltipText({ subagents: huge }, copy).length <= TOOLTIP_MAX);
-  // 计数取到安全整数上限、token 到 1e21 量级时三行仍然全放得下：这张卡片不需要逐行让位
-  const largest = { sessions: Number.MAX_SAFE_INTEGER, requests: Number.MAX_SAFE_INTEGER, inputTokens: 9.9e20, outputTokens: 9.9e20,
-    reasoningTokens: 9.9e20, cacheReadTokens: 9.9e20, cacheHitRate: 0.9999, totalTokens: 1.98e21 };
+  // 超出用量库量级的数值：英文卡片在 token 到 1e28 时先触顶。触顶后兜底只保留首行与引导行（丢掉全部明细行），仍不超过上限
+  const beyond = { sessions: 1e6, requests: 1e6, inputTokens: 1e30, outputTokens: 1e30, reasoningTokens: 1e30,
+    cacheReadTokens: 1e30, cacheHitRate: 0.9999, totalTokens: 1e30 };
+  for (const [copy, headline] of [[zh, "子代理 1000000 个 · 1000000 步"], [en, "Subagents 1000000 · 1000000 steps"]]) {
+    const card = subagentTooltipText({ subagents: beyond }, copy).split("\n");
+    assert.equal(card.length, 3);
+    assert.equal(card[0], headline);
+    assert.equal(card.at(-1), copy.openSubagents);
+  }
+  // 用量库能给出的最大值：计数与每项 token 都到 SQLite 整数上限（实算中文 150、英文 182 字符），三行仍然全放得下——
+  // 这张卡片在库能产生的数值范围内用不到逐行让位
+  const int64 = 9_223_372_036_854_775_807;
+  const largest = { sessions: int64, requests: int64, inputTokens: int64, outputTokens: int64, reasoningTokens: int64, cacheReadTokens: int64,
+    cacheHitRate: 0.9999, totalTokens: int64 };
   for (const copy of [zh, en]) assert.equal(subagentTooltipText({ subagents: largest }, copy).split("\n").length, 5);
+});
+
+test("the subagent chip and card hold the host limits at absurd values", () => {
+  // 三位数的个数配各量级的合计、个数本身离谱、NaN / Infinity / 超出常规量级的合计：都不超过 40 字符与 118px，卡片不超过 200 字符
+  const counts = [1, 100, 128, 999, 1e6, Number.MAX_SAFE_INTEGER, 9_223_372_036_854_775_807];
+  const totals = [0, 1.2e12, 9.2e18, 1e21, 1e30, 1e100, Number.MAX_VALUE, NaN, Infinity];
+  for (const copy of [zh, en]) {
+    for (const sessions of counts) {
+      for (const totalTokens of totals) {
+        const text = subagentStatusText({ sessions, totalTokens }, copy);
+        assert.ok(text.length <= STATUS_MAX && textWidth(text) <= STATUS_PX, text);
+        const card = subagentTooltipText({ subagents: { sessions, requests: sessions, inputTokens: totalTokens, outputTokens: totalTokens,
+          reasoningTokens: totalTokens, cacheReadTokens: totalTokens, cacheHitRate: 0.9999, totalTokens } }, copy);
+        assert.ok(card.length <= TOOLTIP_MAX, card);
+      }
+    }
+  }
+  // 三位数的个数配上万亿级的合计：带单位的写法刚好还放得下（实算 117.07px）
+  assert.equal(subagentStatusText({ sessions: 128, totalTokens: 1.2e12 }, zh), "子代理 128 · 1.2T tok");
 });
