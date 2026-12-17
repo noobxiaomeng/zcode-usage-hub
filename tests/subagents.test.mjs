@@ -146,7 +146,11 @@ test("an old database or a failed read hides the chip and warns once", async (t)
   const missing = await setup(t);
   assert.equal(missing.last("app").visible, false);
   assert.equal(missing.last("sess-a").visible, false);
-  assert.ok(missing.warnings.length >= 1);
+  // 启动时告警一次；之后每次请求结束、每次定时刷新读库失败都不再重复告警
+  assert.equal(missing.warnings.length, 1);
+  await missing.generate("sess-a", "final");
+  await missing.intervals.at(-1).fn();
+  assert.equal(missing.warnings.length, 1);
 });
 
 test("a subagent without a finished request still shows the chip", async (t) => {
@@ -169,6 +173,19 @@ test("a locale change redraws a visible chip and keeps a hidden one hidden", asy
   await hidden.setLocale("en-US");
   assert.equal(hidden.last("app").visible, false);
   assert.equal(hidden.last("sess-a").visible, false);
+});
+
+test("a chip that appears after a locale change uses the new language", async (t) => {
+  // 隐藏期间切到英文：之后会话里出现子代理时直接用英文
+  const h = await setup(t, { fx: mainDb() });
+  await h.setLocale("en-US");
+  h.fx.addSession("sub-1", "/w", 0, { parentId: "sess-a", taskType: "subagent_child" });
+  h.fx.addRequest("sub-1", "t1", segment({ querySource: "subagent", input: 7_000_000, cacheRead: 6_000_000, output: 500_000 }));
+  await h.generate("sess-a", "final");
+  assert.equal(h.last("sess-a").visible, true);
+  assert.equal(h.last("sess-a").text, "Sub 1 · 7.5M tok");
+  assert.ok(h.last("sess-a").tooltip.endsWith("\n\nOpen subagent panel →"));
+  assertLimits(h);
 });
 
 test("the command opens the panel for its scope and the tool reads the database directly", async (t) => {
