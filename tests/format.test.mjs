@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   STATUS_MAX, STATUS_PX, TOOLTIP_MAX, pickCopy, compact, formatRate, formatDuration, formatPercent, sparkBars,
   textWidth, sessionStatusText, tokenStatusText, sessionTooltipText, tokenTooltipText, sessionScope,
+  subagentStatusText, subagentTooltipText,
 } from "../plugins/zcode-usage-hub/scripts/format.mjs";
 
 const zh = pickCopy("zh-CN");
@@ -264,4 +265,34 @@ test("the token card lists subagents once they exist, in both languages", () => 
   assert.equal(tokenTooltipText(mergedView, en).split("\n").slice(2, 4).join("\n"), "Session total (incl. subagents) 7.5k tok\nSubagents 2 · 6.4k tok");
   // 胶囊文字按同一口径取数
   assert.equal(tokenStatusText({ totalTokens: scoped.session.totalTokens, cacheHitRate: scoped.session.cacheHitRate }, zh), "7.5k tok · 命中 70%");
+});
+
+test("the subagent chip names the count and the tokens within the chip budget", () => {
+  const view = { sessions: 4, totalTokens: 27_616_927 };
+  assert.equal(subagentStatusText(view, zh), "子代理 4 · 27.6M tok");
+  assert.equal(subagentStatusText(view, en), "Sub 4 · 27.6M tok");
+  // 三位数的个数放不下带单位的写法（实算：「子代理 128 · 123.5M tok」135.86px、「Sub 128 · 123.5M tok」121.89px，都超过 118）：让出单位，保住「子代理」
+  const many = { sessions: 128, totalTokens: 123_456_789 };
+  assert.equal(subagentStatusText(many, zh), "子代理 128 · 123M");
+  assert.equal(subagentStatusText(many, en), "Sub 128 · 123M");
+  for (const copy of [zh, en]) {
+    for (const text of [subagentStatusText(many, copy), subagentStatusText({ sessions: 999, totalTokens: 1.2e12 }, copy)]) {
+      assert.ok(text.length <= STATUS_MAX && textWidth(text) <= STATUS_PX, text);
+    }
+  }
+});
+
+test("the subagent hover card lists steps and tokens and always fits", () => {
+  const subagents = { sessions: 4, requests: 195, inputTokens: 2_600_000, outputTokens: 500_000, reasoningTokens: 0,
+    cacheReadTokens: 2_400_000, cacheHitRate: 2_400_000 / 2_600_000, totalTokens: 3_100_000 };
+  assert.equal(subagentTooltipText({ subagents }, zh), [
+    "子代理 4 个 · 195 步", "输入 2.6M · 输出 500k · 思考 0", "缓存命中 2.4M（92.3%） · 合计 3.1M tok", "", "点击打开子代理面板 →",
+  ].join("\n"));
+  const english = subagentTooltipText({ subagents }, en).split("\n");
+  assert.equal(english[0], "Subagents 4 · 195 steps");
+  assert.equal(english.at(-1), "Open subagent panel →");
+  // 离谱数值：卡片靠让行保持在上限内
+  const huge = { sessions: 999999, requests: 999999, inputTokens: 9.9e15, outputTokens: 9.9e15, reasoningTokens: 9.9e15,
+    cacheReadTokens: 9.9e15, cacheHitRate: 0.9999, totalTokens: 1.9e16 };
+  for (const copy of [zh, en]) assert.ok(subagentTooltipText({ subagents: huge }, copy).length <= TOOLTIP_MAX);
 });
