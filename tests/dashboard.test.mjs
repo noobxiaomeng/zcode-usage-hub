@@ -25,7 +25,9 @@ const app = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
 
 async function renderDashboard({ tools, locale = "zh-CN" } = {}) {
   const byId = new Map();
+  const calls = [];
   const document = {
+    body: new Element(),
     documentElement: Object.assign(new Element(), { dataset: { theme: "dark" } }),
     title: "",
     getElementById(id) { if (!byId.has(id)) byId.set(id, new Element()); return byId.get(id); },
@@ -36,12 +38,15 @@ async function renderDashboard({ tools, locale = "zh-CN" } = {}) {
   let scheduled;
   runInNewContext(app, {
     document,
-    window: { zcode: { locale, ready: async () => {}, callTool: async (name) => ({ structuredContent: tools[name] }) } },
+    window: { zcode: { locale, ready: async () => {}, callTool: async (name) => { calls.push(name); return { structuredContent: tools[name] }; } } },
     setInterval: (tick) => { scheduled = tick; return 0; },
     localStorage: { getItem: () => null, setItem() {} },
   });
   await scheduled();
-  return { text: (id) => byId.get(id)?.textContent ?? "", className: (id) => byId.get(id)?.className ?? "", document };
+  // 页面启动时会自己跑一次 tick，这里等它也跑完，工具调用清单才完整
+  for (let i = 0; i < 4; i++) await Promise.resolve();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return { text: (id) => byId.get(id)?.textContent ?? "", className: (id) => byId.get(id)?.className ?? "", document, calls };
 }
 
 const snapshot = {
@@ -75,9 +80,13 @@ test("dashboard renders turn and session token totals with the cache hit rate", 
   // 当前 provider 没有额度结果时，KPI 退而显示第一个可用来源并标出是谁的
   assert.equal(page.text("k-quota"), "¥0.61 DeepSeek");
   const turn = page.text("turn");
+  assert.match(turn, /本轮步数89 \(进行中\)/);
   assert.match(turn, /输入 \/ 输出 \/ 缓存命中1\.8M \/ 198\.6k \/ 1\.8M tok/);
   assert.match(turn, /命中率98\.9%/);
   const totals = page.text("totals");
+  assert.match(totals, /^步数129/);
+  assert.ok(page.calls.includes("snapshot") && page.calls.includes("quota"));
+  assert.equal(page.document.body.className, "");
   assert.match(totals, /输入22\.3M tok/);
   assert.match(totals, /输出245\.9k tok/);
   assert.match(totals, /缓存命中21\.3M tok/);
@@ -100,6 +109,30 @@ test("dashboard shows dashes and an offline notice without data or a host", asyn
   assert.match(page.text("sources"), /没有可用的额度来源/);
   const offline = await renderDashboard({ tools: {} });
   assert.equal(offline.text("status"), "未连接：请在 ZCode 面板中打开");
+});
+
+test("dashboard in tokens mode shows token KPIs only and never asks for quota", async () => {
+  const page = await renderDashboard({ tools: { snapshot: { ...snapshot, mode: "tokens" } } });
+  assert.equal(page.document.body.className, "tokens-only");
+  assert.equal(page.document.title, "Token 用量");
+  assert.equal(page.text("status"), "实时");
+  assert.ok(page.calls.includes("snapshot"));
+  assert.ok(!page.calls.includes("quota"), "Token 模式不应查询额度");
+  assert.equal(page.text("k-input"), "22.3M");
+  assert.equal(page.text("k-output"), "245.9k");
+  assert.equal(page.text("k-cache"), "21.3M");
+  assert.equal(page.text("k-hit"), "95.6%");
+  assert.match(page.text("turn"), /输入 \/ 输出 \/ 缓存命中1\.8M \/ 198\.6k \/ 1\.8M tok/);
+  assert.match(page.text("turn"), /命中率98\.9%/);
+  assert.doesNotMatch(page.text("turn"), /本轮步数|峰值|本轮耗时/);
+  assert.match(page.text("totals"), /合计（输入\+输出）22\.5M tok/);
+  assert.doesNotMatch(page.text("totals"), /步数|走势/);
+});
+
+test("dashboard in tokens mode shows token dashes when there is no turn yet", async () => {
+  const page = await renderDashboard({ tools: { snapshot: { ...snapshot, mode: "tokens", snapshot: { ...snapshot.snapshot, turn: null } } } });
+  assert.match(page.text("turn"), /输入 \/ 输出 \/ 缓存命中— \/ — \/ — tok/);
+  assert.match(page.text("turn"), /命中率—%/);
 });
 
 // 页面用到的每个文案键在两种语言里都要有（否则界面上出现字面的 undefined），也不留没人用的死文案。

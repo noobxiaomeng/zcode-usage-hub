@@ -56,6 +56,10 @@
   form label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
   .row { display: flex; gap: 8px; align-items: center; }
   .note { color: var(--muted); font-size: 12px; }
+  /* Token 模式（伴生插件的面板）：只留 token 相关的 KPI 与数据行 */
+  [data-tokens] { display: none; }
+  body.tokens-only [data-tokens] { display: block; }
+  body.tokens-only [data-full] { display: none; }
 </style>
 </head>
 <body>
@@ -66,28 +70,35 @@
   <button id="theme" type="button" title="theme">◐</button>
 </header>
 
-<section class="kpis">
+<section class="kpis" data-full>
   <div class="kpi"><div class="label" data-i18n="turns">对话轮数</div><div class="value" id="k-turns">—</div></div>
   <div class="kpi"><div class="label" data-i18n="rate">生成速率</div><div class="value" id="k-rate">—</div></div>
   <div class="kpi"><div class="label" data-i18n="ttft">首字延迟</div><div class="value" id="k-ttft">—</div></div>
   <div class="kpi"><div class="label" data-i18n="quota">剩余额度</div><div class="value" id="k-quota">—</div></div>
 </section>
 
+<section class="kpis" data-tokens>
+  <div class="kpi"><div class="label" data-i18n="input">输入</div><div class="value" id="k-input">—</div></div>
+  <div class="kpi"><div class="label" data-i18n="output">输出</div><div class="value" id="k-output">—</div></div>
+  <div class="kpi"><div class="label" data-i18n="cacheHit">缓存命中</div><div class="value" id="k-cache">—</div></div>
+  <div class="kpi"><div class="label" data-i18n="cacheHitRate">命中率</div><div class="value" id="k-hit">—</div></div>
+</section>
+
 <section class="grid">
   <div class="panel">
     <h2 data-i18n="turn">本轮</h2>
     <dl id="turn"></dl>
-    <div class="spark" id="spark"></div>
+    <div class="spark" id="spark" data-full></div>
   </div>
   <div class="panel">
     <h2 data-i18n="session">会话累计</h2>
     <dl id="totals"></dl>
   </div>
-  <div class="panel">
+  <div class="panel" data-full>
     <h2 data-i18n="sources">额度来源</h2>
     <div id="sources"></div>
   </div>
-  <div class="panel">
+  <div class="panel" data-full>
     <h2 data-i18n="settings">配置</h2>
     <form id="settings" autocomplete="off">
       <label>GLM Coding Plan API Key<input type="password" name="bigmodelApiKey" placeholder="open.bigmodel.cn / api.z.ai" /></label>
@@ -105,23 +116,23 @@
   "use strict";
   var copy = {
     zh: {
-      title: "用量与额度", turns: "对话轮数", rate: "生成速率", ttft: "首字延迟", quota: "剩余额度", turn: "本轮", session: "会话累计",
+      title: "用量与额度", titleTokens: "Token 用量", turns: "对话轮数", rate: "生成速率", ttft: "首字延迟", quota: "剩余额度", turn: "本轮", session: "会话累计",
       sources: "额度来源", settings: "配置", save: "保存", settingsNote: "密钥留空保存则保持不变；数据目录留空保存则恢复自动探测。密钥只保存在 ZCode 插件设置里，面板不会回显。",
       connecting: "连接中…", live: "实时", offline: "未连接：请在 ZCode 面板中打开", noHost: "当前环境没有 ZCode 面板接口",
       saved: "已保存", saveFailed: "保存失败", running: "进行中", finished: "已结束", pending: "进行中/排队",
-      segments: "请求段数", peak: "峰值", avg: "均速", elapsed: "本轮耗时", output: "输出", reasoning: "思考", cacheHit: "缓存命中", cacheHitRate: "命中率",
-      requests: "请求数", input: "输入", total: "合计（输入+输出）", trend: "近期走势", noTurn: "本轮尚无已完成的请求", noData: "暂无数据",
+      segments: "本轮步数", peak: "峰值", avg: "均速", elapsed: "本轮耗时", output: "输出", reasoning: "思考", cacheHit: "缓存命中", cacheHitRate: "命中率",
+      requests: "步数", input: "输入", total: "合计（输入+输出）", trend: "近期走势", noTurn: "本轮尚无已完成的请求", noData: "暂无数据",
       noKey: "未配置 Key：在右侧填写后保存", failed: "查询失败", cached: "缓存值", resetsIn: "重置", resetsSoon: "即将重置",
       left: "剩余", noSource: "当前 provider 没有对应的额度接口", noQuota: "没有可用的额度来源，请在配置里填写 API Key",
       noSession: "未识别到会话"
     },
     en: {
-      title: "Usage & Quota", turns: "Turns", rate: "Rate", ttft: "TTFT", quota: "Quota", turn: "This turn", session: "Session total",
+      title: "Usage & Quota", titleTokens: "Token usage", turns: "Turns", rate: "Rate", ttft: "TTFT", quota: "Quota", turn: "This turn", session: "Session total",
       sources: "Quota sources", settings: "Settings", save: "Save", settingsNote: "Saving an empty key field leaves it unchanged; an empty data directory restores auto-detection. Keys live only in the ZCode plugin settings and are never shown here.",
       connecting: "Connecting…", live: "live", offline: "Disconnected: open this view inside ZCode", noHost: "ZCode host API is not available here",
       saved: "Saved", saveFailed: "Save failed", running: "running", finished: "finished", pending: "in progress / queued",
-      segments: "Segments", peak: "Peak", avg: "Avg", elapsed: "Turn time", output: "Output", reasoning: "Reasoning", cacheHit: "Cache hit", cacheHitRate: "Hit rate",
-      requests: "Requests", input: "Input", total: "Total (in + out)", trend: "Recent rate", noTurn: "No completed request in this turn yet", noData: "No data",
+      segments: "Steps this turn", peak: "Peak", avg: "Avg", elapsed: "Turn time", output: "Output", reasoning: "Reasoning", cacheHit: "Cache hit", cacheHitRate: "Hit rate",
+      requests: "Steps", input: "Input", total: "Total (in + out)", trend: "Recent rate", noTurn: "No completed request in this turn yet", noData: "No data",
       noKey: "Key not set: enter it under Settings", failed: "Lookup failed", cached: "cached", resetsIn: "resets in", resetsSoon: "resets soon",
       left: "left", noSource: "No quota source for the current provider", noQuota: "No quota source available. Add an API key under Settings.",
       noSession: "No session detected"
@@ -129,6 +140,7 @@
   };
   var t = copy.zh;
   var language = "zh";
+  var tokensOnly = false; // Token 模式：伴生插件的面板，只显示 token 相关内容
   var $ = function (id) { return document.getElementById(id); };
   var DASH = "—";
   var compactNumbers = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
@@ -171,7 +183,8 @@
     return t.resetsIn + " " + Math.floor(hours / 24) + "d " + (hours % 24) + "h";
   }
   function rows(target, pairs) {
-    target.replaceChildren.apply(target, pairs.map(function (pair) {
+    // 第三个元素为 true 的行只在完整模式显示
+    target.replaceChildren.apply(target, pairs.filter(function (pair) { return !tokensOnly || !pair[2]; }).map(function (pair) {
       var dt = document.createElement("dt"); dt.textContent = pair[0];
       var dd = document.createElement("dd"); dd.textContent = pair[1];
       return [dt, dd];
@@ -180,7 +193,7 @@
   function applyLanguage() {
     t = copy[language];
     document.documentElement.lang = language === "zh" ? "zh-CN" : "en";
-    document.title = t.title;
+    document.title = tokensOnly ? t.titleTokens : t.title;
     var nodes = document.querySelectorAll("[data-i18n]");
     for (var i = 0; i < nodes.length; i++) nodes[i].textContent = t[nodes[i].dataset.i18n];
   }
@@ -198,6 +211,11 @@
 
   function renderSnapshot(data) {
     var snapshot = data.snapshot, live = data.live || {};
+    if ((data.mode === "tokens") !== tokensOnly) {
+      tokensOnly = data.mode === "tokens";
+      document.body.className = tokensOnly ? "tokens-only" : "";
+      document.title = tokensOnly ? t.titleTokens : t.title;
+    }
     if (data.locale && data.locale !== language) { language = data.locale; applyLanguage(); }
     $("session").textContent = data.sessionId ? data.sessionId.slice(0, 20) + "…" : t.noSession;
     $("session").title = data.sessionId || "";
@@ -213,16 +231,23 @@
     $("k-ttft").textContent = duration(Number.isFinite(live.ttftMs) ? live.ttftMs : snapshot && snapshot.turn ? snapshot.turn.ttftMs : null);
     var current = data.quota && data.quota.ok ? data.quota : null;
     $("k-quota").textContent = current ? current.display[language] : DASH;
+    $("k-input").textContent = snapshot && snapshot.session ? compact(snapshot.session.inputTokens) : DASH;
+    $("k-output").textContent = snapshot && snapshot.session ? compact(snapshot.session.outputTokens) : DASH;
+    $("k-cache").textContent = snapshot && snapshot.session ? compact(snapshot.session.cacheReadTokens) : DASH;
+    $("k-hit").textContent = snapshot && snapshot.session ? percent(snapshot.session.cacheHitRate) + "%" : DASH;
 
     var turn = snapshot && snapshot.turn;
     if (!turn) {
-      rows($("turn"), [[t.segments, "0 · " + t.noTurn], [t.elapsed, DASH]]);
+      rows($("turn"), [
+        [t.segments, "0 · " + t.noTurn, true], [t.elapsed, DASH, true],
+        [t.input + " / " + t.output + " / " + t.cacheHit, DASH + " / " + DASH + " / " + DASH + " tok"], [t.cacheHitRate, DASH + "%"]
+      ]);
       $("spark").textContent = "";
     } else {
       rows($("turn"), [
-        [t.segments, turn.segments + " (" + (turn.status === "running" ? t.running : turn.status) + ")"],
-        [t.peak + " / " + t.avg, rate(turn.peakTps) + " / " + rate(turn.avgTps) + " tok/s"],
-        [t.elapsed, duration(turn.elapsedMs)],
+        [t.segments, turn.segments + " (" + (turn.status === "running" ? t.running : turn.status) + ")", true],
+        [t.peak + " / " + t.avg, rate(turn.peakTps) + " / " + rate(turn.avgTps) + " tok/s", true],
+        [t.elapsed, duration(turn.elapsedMs), true],
         [t.input + " / " + t.output + " / " + t.cacheHit, compact(turn.inputTokens) + " / " + compact(turn.outputTokens) + " / " + compact(turn.cacheReadTokens) + " tok"],
         [t.cacheHitRate, percent(turn.cacheHitRate) + "%"]
       ]);
@@ -230,15 +255,15 @@
     }
     var session = snapshot && snapshot.session;
     rows($("totals"), session ? [
-      [t.requests, String(session.requests)],
+      [t.requests, String(session.requests), true],
       [t.input, compact(session.inputTokens) + " tok"],
       [t.output, compact(session.outputTokens) + " tok"],
       [t.reasoning, compact(session.reasoningTokens) + " tok"],
       [t.cacheHit, compact(session.cacheReadTokens) + " tok"],
       [t.cacheHitRate, percent(session.cacheHitRate) + "%"],
       [t.total, compact(session.totalTokens) + " tok"],
-      [t.trend, bars(snapshot.trend)]
-    ] : [[t.requests, t.noData]]);
+      [t.trend, bars(snapshot.trend), true]
+    ] : [[t.requests, t.noData, true]]);
   }
 
   function unit(text) { var small = document.createElement("small"); small.textContent = text; return small; }
@@ -292,7 +317,7 @@
     try {
       var snapshot = await callTool("snapshot");
       renderSnapshot(snapshot);
-      renderQuota(await callTool("quota"));
+      if (!tokensOnly) renderQuota(await callTool("quota"));
       setStatus("ok", t.live);
     } catch (error) {
       setStatus("bad", error.message === "no-host" ? t.noHost : t.offline);
