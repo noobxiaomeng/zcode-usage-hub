@@ -12,7 +12,7 @@
 
 ## 配置
 
-没有。不需要 API Key，不读 provider 配置，不联网，不写任何文件。
+没有。不需要 API Key，不读 provider 配置，不联网，不写任何文件（面板只在浏览器 localStorage 里记住主题明暗偏好）。
 
 ## 数据与口径
 

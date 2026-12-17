@@ -1,9 +1,9 @@
 {
   "name": "zcode-usage-hub",
   "version": "0.3.0",
-  "description": "Shows a session chip with turns, steps and tok/s at the bottom of the ZCode Desktop composer; hover for rate, timing and remaining quota, click for a dashboard, /usage for a report. Install the companion zcode-usage-tokens for the token chip. Requires ZCode 3.18.2+.",
+  "description": "Shows a session chip with turns, steps and tok/s at the bottom of the ZCode Desktop composer (English UI: turns and tok/s); hover for rate, timing and remaining quota, click for a dashboard, /usage for a report. Install the companion zcode-usage-tokens for the token chip. Requires ZCode 3.18.2+.",
   "description_i18n": {
-    "en": "Shows a session chip with turns, steps and tok/s at the bottom of the ZCode Desktop composer; hover for rate, timing and remaining quota, click for a dashboard, /usage for a report. Install the companion zcode-usage-tokens for the token chip. Requires ZCode 3.18.2+.",
+    "en": "Shows a session chip with turns, steps and tok/s at the bottom of the ZCode Desktop composer (English UI: turns and tok/s); hover for rate, timing and remaining quota, click for a dashboard, /usage for a report. Install the companion zcode-usage-tokens for the token chip. Requires ZCode 3.18.2+.",
     "zh-CN": "在 ZCode 桌面端输入框底部显示会话胶囊（轮数 · 步数 · tok/s）；悬停看速率、耗时与剩余额度，点击打开面板，/usage 输出报告。Token 胶囊由伴生插件 zcode-usage-tokens 提供（需 ZCode ≥ 3.18.2）。"
   },
   "author": {
