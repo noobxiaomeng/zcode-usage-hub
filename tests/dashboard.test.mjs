@@ -74,6 +74,7 @@ const quota = {
 test("dashboard renders turn and session token totals with the cache hit rate", async () => {
   const page = await renderDashboard({ tools: { snapshot, quota } });
   assert.equal(page.text("status"), "实时");
+  assert.equal(page.text("title"), "用量与额度");
   assert.equal(page.text("k-turns"), "3已结束 2 · 进行中/排队 1");
   assert.equal(page.text("k-rate"), "64.2 tok/s · 实时");
   assert.equal(page.text("k-ttft"), "2.7s");
@@ -116,6 +117,8 @@ test("dashboard in tokens mode shows token KPIs only and never asks for quota", 
   const page = await renderDashboard({ tools: { snapshot: { ...snapshot, mode: "tokens" } } });
   assert.equal(page.document.body.className, "tokens-only");
   assert.equal(page.document.title, "Token 用量");
+  // 页面里的大标题也要跟着换：这是 Token 面板，不是「用量与额度」
+  assert.equal(page.text("title"), "Token 用量");
   assert.equal(page.text("status"), "实时");
   assert.ok(page.calls.includes("snapshot"));
   assert.ok(!page.calls.includes("quota"), "Token 模式不应查询额度");
@@ -134,6 +137,13 @@ test("dashboard in tokens mode shows token dashes when there is no turn yet", as
   const page = await renderDashboard({ tools: { snapshot: { ...snapshot, mode: "tokens", snapshot: { ...snapshot.snapshot, turn: null } } } });
   assert.match(page.text("turn"), /输入 \/ 输出 \/ 缓存命中— \/ — \/ — tok/);
   assert.match(page.text("turn"), /命中率—%/);
+});
+
+// 假 DOM 不解析 CSS：这里直接核对规则。.kpis 是 grid，Token 模式把它显示出来的那条规则优先级更高，
+// 必须也写 grid，否则四个 KPI 会竖着堆成一列。
+test("the tokens-only dashboard keeps the token KPIs in a grid", () => {
+  assert.match(html, /\.kpis\s*\{\s*display:\s*grid;/);
+  assert.match(html, /body\.tokens-only \[data-tokens\]\s*\{\s*display:\s*grid;/);
 });
 
 // 页面用到的每个文案键在两种语言里都要有（否则界面上出现字面的 undefined），也不留没人用的死文案。
