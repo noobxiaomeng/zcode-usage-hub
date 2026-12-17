@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   STATUS_MAX, STATUS_PX, TOOLTIP_MAX, pickCopy, compact, formatRate, formatDuration, formatPercent, sparkBars, statusText, tooltipText,
-  textWidth, sessionStatusText, tokenStatusText,
+  textWidth, sessionStatusText, tokenStatusText, sessionTooltipText, tokenTooltipText,
 } from "../plugins/zcode-usage-hub/scripts/format.mjs";
 
 const zh = pickCopy("zh-CN");
@@ -238,4 +238,90 @@ test("no input makes a chip exceed the width budget or the host's 40 characters"
     const text = tokenStatusText({ totalTokens: total, cacheHitRate: hit }, copy);
     assert.ok(textWidth(text) <= STATUS_PX && text.length <= STATUS_MAX, `${copy.lang}: ${text}`);
   }
+});
+
+const sessionView = {
+  turns: 3, turnSteps: 2, streaming: false, rate: 43.1, peakTps: 60.2, avgTps: 45, ttftMs: 2204, elapsedMs: 72_000,
+  quotas: [{
+    ok: true, label: "DeepSeek", display: { zh: "¥0.61", en: "¥0.61" }, stale: false,
+    detail: { zh: "余额 ¥0.61（充值 ¥0.61 · 赠送 ¥0.00）", en: "Balance ¥0.61 (topped up ¥0.61 · granted ¥0.00)" },
+  }],
+  quotaNote: null,
+};
+const tokenView = {
+  turn: { inputTokens: 7758, outputTokens: 3883, cacheReadTokens: 7000, cacheHitRate: 7000 / 7758 },
+  session: { inputTokens: 50_000, outputTokens: 20_000, cacheReadTokens: 45_000, cacheHitRate: 0.9, totalTokens: 70_000 },
+};
+
+test("the session card shows turns, steps, rate, timing and the full quota text", () => {
+  assert.equal(sessionTooltipText(sessionView, zh), [
+    "轮次 3 · 本轮 2 步", "速率 43.1 tok/s · 峰值 60.2 · 均速 45.0", "首字 2.2s · 本轮耗时 1m12s", "DeepSeek 余额 ¥0.61（充值 ¥0.61 · 赠送 ¥0.00）", "", "点击打开用量面板 →",
+  ].join("\n"));
+  assert.equal(sessionTooltipText(sessionView, en), [
+    "Turns 3 · this turn 2 steps", "Rate 43.1 tok/s · peak 60.2", "TTFT 2.2s · turn time 1m12s", "DeepSeek Balance ¥0.61 (topped up ¥0.61 · granted ¥0.00)", "", "Open usage dashboard →",
+  ].join("\n"));
+  assert.match(sessionTooltipText({ ...sessionView, streaming: true }, zh), /^轮次 3 · 本轮 2 步 · 生成中\n/);
+});
+
+test("the session card gives up the long quota text, then the note and legend, before any data row", () => {
+  // detail 人为加长到放不下，逼出「长文案 → 短文案」这一级
+  const quotas = [{
+    ok: true, label: "GLM Coding Plan", display: { zh: "5h余90%", en: "5h 90% left" }, stale: true,
+    detail: {
+      zh: "5小时窗口 剩余90%（2 小时 13 分钟后重置）· 本周窗口 剩余15%（3 天 2 小时后重置）· 月度窗口 剩余60%（12 天后重置）· 额外说明文字用于测试",
+      en: "5-hour window 90% left (resets in 2h 13m) · weekly window 15% left (resets in 3d 2h) · monthly window 60% left · extra text for testing",
+    },
+  }];
+  const wide = { ...sessionView, turns: 12345, turnSteps: 9999, ttftMs: 3_599_000, elapsedMs: 3_599_000, rate: 999.9, peakTps: 999.9, avgTps: 999.9, quotas, quotaNote: null };
+  const text = sessionTooltipText(wide, zh);
+  assert.ok(text.split("\n").length === 6, text);
+  assert.match(text, /\nGLM Coding Plan 5h余90%\* · \*为缓存值\n\n点击打开用量面板 →$/);
+});
+
+test("a quota result without detail falls back to its short text", () => {
+  const quotas = [{ ok: true, label: "DeepSeek", display: { zh: "¥0.61", en: "¥0.61" } }];
+  assert.match(sessionTooltipText({ ...sessionView, quotas }, zh), /\nDeepSeek ¥0\.61\n\n点击打开用量面板 →$/);
+});
+
+test("the session card never exceeds 200 characters and keeps its row count while streaming", () => {
+  const extreme = {
+    turns: 99999, turnSteps: 99999, ttftMs: 3_700_000, elapsedMs: 3_700_000, rate: 999.9, peakTps: 999.9, avgTps: 999.9,
+    quotas: [{
+      ok: true, label: "GLM Coding Plan", display: { zh: "5h余90%", en: "5h 90% left" }, stale: true,
+      detail: { zh: "5小时 剩余90% · 本周 剩余15%", en: "5-hour window 65% left · weekly 15% left" },
+    }],
+    quotaNote: "当前 provider（new-provider-6）没有额度接口，面板里可查看其它已配置的额度来源与重置时间",
+  };
+  for (const copy of [zh, en]) {
+    const idle = sessionTooltipText({ ...extreme, streaming: false }, copy);
+    const busy = sessionTooltipText({ ...extreme, streaming: true }, copy);
+    assert.ok(busy.length <= TOOLTIP_MAX && idle.length <= TOOLTIP_MAX, busy);
+    assert.equal(busy.split("\n").length, idle.split("\n").length);
+    assert.ok(busy.split("\n").length >= 5, busy);
+  }
+});
+
+test("the token card shows turn and session tokens with the session total", () => {
+  assert.equal(tokenTooltipText(tokenView, zh), [
+    "本轮 输入 7.8k · 输出 3.9k · 缓存命中 7k（90.2%）", "会话 输入 50k · 输出 20k · 缓存命中 45k（90%）", "会话合计 70k tok", "", "点击打开 Token 面板 →",
+  ].join("\n"));
+  assert.equal(tokenTooltipText(tokenView, en), [
+    "Turn in 7.8k · out 3.9k · cached 7k (90.2%)", "Session in 50k · out 20k · cached 45k (90%)", "Session total 70k tok", "", "Open token dashboard →",
+  ].join("\n"));
+});
+
+test("the token card falls back to dashes and always fits", () => {
+  assert.equal(tokenTooltipText({ turn: null, session: null }, zh), [
+    "本轮 输入 — · 输出 — · 缓存命中 —（—%）", "会话 输入 — · 输出 — · 缓存命中 —（—%）", "会话合计 — tok", "", "点击打开 Token 面板 →",
+  ].join("\n"));
+  const huge = {
+    turn: { inputTokens: 123_456_789, outputTokens: 98_765_432, cacheReadTokens: 123_456_789, cacheHitRate: 0.9999 },
+    session: { inputTokens: 987_654_321_987, outputTokens: 987_654_321, cacheReadTokens: 987_654_321_987, cacheHitRate: 0.9999, totalTokens: 987_654_321_987 },
+  };
+  for (const copy of [zh, en]) {
+    const text = tokenTooltipText(huge, copy);
+    assert.ok(text.length <= TOOLTIP_MAX, text);
+    assert.match(text, /^(Turn|本轮) /);
+  }
+  assert.ok(tokenTooltipText(huge, en).endsWith("\n\nOpen token dashboard →"));
 });

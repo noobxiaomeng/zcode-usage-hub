@@ -96,13 +96,13 @@ export function tokenStatusText({ totalTokens, cacheHitRate }, copy) {
   return fitStatus(copy.tokenCandidates({ total: compact(totalTokens), shortTotal: compactWhole(totalTokens), hit: wholePercent(cacheHitRate) }));
 }
 
-// 备注与 stale 图例是可以让出的装饰：放不下时先去备注、再去图例（数值上的 * 保留）。
-function quotaRow(view, copy, { note = true, legend = true } = {}) {
+// 备注与 stale 图例是可以让出的装饰：放不下时先去备注、再去图例（数值上的 * 保留）。detail 取带全部窗口的长文案。
+function quotaRow(view, copy, { detail = false, note = true, legend = true } = {}) {
   const { lang } = copy;
   const shown = (view.quotas ?? []).filter((quota) => quota?.ok && quota.display?.[lang]);
   const remark = note && view.quotaNote ? view.quotaNote : null;
   if (!shown.length) return remark ?? copy.noQuota;
-  const text = shown.map((quota) => `${quota.label ? `${quota.label} ` : ""}${quota.display[lang]}${quota.stale ? "*" : ""}`).join(" · ");
+  const text = shown.map((quota) => `${quota.label ? `${quota.label} ` : ""}${detail ? quota.detail?.[lang] ?? quota.display[lang] : quota.display[lang]}${quota.stale ? "*" : ""}`).join(" · ");
   const key = legend && shown.some((quota) => quota.stale) ? ` · ${copy.staleLegend}` : "";
   return text + key + (remark ? ` · ${remark}` : "");
 }
@@ -128,6 +128,18 @@ const chinese = {
   noQuota: "额度 —",
   staleLegend: "*为缓存值",
   open: "点击打开用量面板 →",
+  openTokens: "点击打开 Token 面板 →",
+  sessionRows: (view) => [
+    `轮次 ${view.turns} · 本轮 ${view.turnSteps} 步${view.streaming ? " · 生成中" : ""}`,
+    `速率 ${formatRate(view.rate)} tok/s · 峰值 ${formatRate(view.peakTps)} · 均速 ${formatRate(view.avgTps)}`,
+    `首字 ${formatDuration(view.ttftMs)} · 本轮耗时 ${formatDuration(view.elapsedMs)}`,
+    quotaRow(view, chinese, { detail: true }),
+  ],
+  tokenRows: (view) => [
+    `本轮 输入 ${count(view.turn?.inputTokens)} · 输出 ${count(view.turn?.outputTokens)} · 缓存命中 ${count(view.turn?.cacheReadTokens)}（${hitRate(view.turn?.cacheHitRate)}）`,
+    `会话 输入 ${count(view.session?.inputTokens)} · 输出 ${count(view.session?.outputTokens)} · 缓存命中 ${count(view.session?.cacheReadTokens)}（${hitRate(view.session?.cacheHitRate)}）`,
+    `会话合计 ${count(view.session?.totalTokens)} tok`,
+  ],
   rows: (view) => [
     `轮次 ${view.turns} · 本轮 ${view.segments} 段${view.streaming ? " · 生成中" : ""}`,
     `速率 ${formatRate(view.rate)} tok/s · 峰值 ${formatRate(view.peakTps)} · 均速 ${formatRate(view.avgTps)}`,
@@ -157,6 +169,18 @@ const english = {
   noQuota: "Quota —",
   staleLegend: "*cached",
   open: "Open usage dashboard →",
+  openTokens: "Open token dashboard →",
+  sessionRows: (view) => [
+    `Turns ${view.turns} · this turn ${view.turnSteps} steps${view.streaming ? " · generating" : ""}`,
+    `Rate ${formatRate(view.rate)} tok/s · peak ${formatRate(view.peakTps)}`,
+    `TTFT ${formatDuration(view.ttftMs)} · turn time ${formatDuration(view.elapsedMs)}`,
+    quotaRow(view, english, { detail: true }),
+  ],
+  tokenRows: (view) => [
+    `Turn in ${count(view.turn?.inputTokens)} · out ${count(view.turn?.outputTokens)} · cached ${count(view.turn?.cacheReadTokens)} (${hitRate(view.turn?.cacheHitRate)})`,
+    `Session in ${count(view.session?.inputTokens)} · out ${count(view.session?.outputTokens)} · cached ${count(view.session?.cacheReadTokens)} (${hitRate(view.session?.cacheHitRate)})`,
+    `Session total ${count(view.session?.totalTokens)} tok`,
+  ],
   rows: (view) => [
     `Turns ${view.turns} · this turn ${view.segments} seg${view.streaming ? " · generating" : ""}`,
     `Rate ${formatRate(view.rate)} tok/s · peak ${formatRate(view.peakTps)}`,
@@ -204,4 +228,34 @@ export function tooltipText(view, copy) {
   const index = layouts(copy.rows({ ...view, streaming: true })).findIndex(fits);
   const chosen = index < 0 ? [rows[0].slice(0, TOOLTIP_MAX - copy.open.length - 2)] : layouts(rows)[index];
   return [...chosen, "", copy.open].join("\n");
+}
+
+const fitsCard = (lines, open) => [...lines, "", open].join("\n").length <= TOOLTIP_MAX;
+
+// 卡片 = 数据行 + 空行 + 引导行：候选拿到第一个放得下的布局，都不行就把标题截到刚好放得下。
+function composeCard(layouts, headline, open) {
+  const chosen = layouts.find((lines) => fitsCard(lines, open)) ?? [headline.slice(0, TOOLTIP_MAX - open.length - 2)];
+  return [...chosen, "", open].join("\n");
+}
+
+// 会话卡片：轮次 / 本轮步数、速率、首字 / 耗时、额度。让出顺序：额度长文案 → 短文案 → 去备注 → 去 stale 图例 →
+// 自下而上让出数据行（额度行保留）。容量按「生成中」这个最长的标题来判断，悬停期间开始生成时行数不变。
+export function sessionTooltipText(view, copy) {
+  const layouts = (current) => {
+    const rows = copy.sessionRows(current);
+    const head = rows.slice(0, -1);
+    const ladder = [rows, [...head, quotaRow(current, copy)], [...head, quotaRow(current, copy, { note: false })]];
+    const bare = quotaRow(current, copy, { note: false, legend: false });
+    for (let kept = head.length; kept >= 0; kept--) ladder.push([...head.slice(0, kept), bare]);
+    return ladder;
+  };
+  const index = layouts({ ...view, streaming: true }).findIndex((lines) => fitsCard(lines, copy.open));
+  return composeCard(index < 0 ? [] : [layouts(view)[index]], copy.sessionRows(view)[0], copy.open);
+}
+
+// Token 卡片：本轮、会话、会话合计；放不下时自下而上让出行。
+export function tokenTooltipText(view, copy) {
+  const rows = copy.tokenRows(view);
+  const ladder = rows.map((_, kept) => rows.slice(0, kept + 1)).reverse();
+  return composeCard(ladder, rows[0], copy.openTokens);
 }
