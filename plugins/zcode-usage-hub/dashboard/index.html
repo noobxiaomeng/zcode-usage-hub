@@ -56,15 +56,16 @@
   form label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
   .row { display: flex; gap: 8px; align-items: center; }
   .note { color: var(--muted); font-size: 12px; }
-  /* Token 模式（伴生插件的面板）：只留 token 相关的 KPI 与数据行 */
+  /* Token 模式（伴生插件的面板）：只留 token 相关的 KPI 与数据行。这条规则的优先级高于 .kpis，
+     所以必须写回 grid，否则四个 KPI 会竖着堆成一列 */
   [data-tokens] { display: none; }
-  body.tokens-only [data-tokens] { display: block; }
+  body.tokens-only [data-tokens] { display: grid; }
   body.tokens-only [data-full] { display: none; }
 </style>
 </head>
 <body>
 <header>
-  <h1 data-i18n="title">用量与额度</h1>
+  <h1 id="title" data-i18n="title">用量与额度</h1>
   <span id="session" class="muted">—</span>
   <span id="status" class="chip">…</span>
   <button id="theme" type="button" title="theme">◐</button>
@@ -190,12 +191,17 @@
       return [dt, dd];
     }).reduce(function (all, pair) { return all.concat(pair); }, []));
   }
+  // 页签与页面大标题一起换：Token 模式是伴生插件的 Token 面板，不能写「用量与额度」
+  function applyTitle() {
+    document.title = tokensOnly ? t.titleTokens : t.title;
+    $("title").textContent = document.title;
+  }
   function applyLanguage() {
     t = copy[language];
     document.documentElement.lang = language === "zh" ? "zh-CN" : "en";
-    document.title = tokensOnly ? t.titleTokens : t.title;
     var nodes = document.querySelectorAll("[data-i18n]");
     for (var i = 0; i < nodes.length; i++) nodes[i].textContent = t[nodes[i].dataset.i18n];
+    applyTitle();
   }
 
   async function callTool(name, input) {
@@ -214,7 +220,7 @@
     if ((data.mode === "tokens") !== tokensOnly) {
       tokensOnly = data.mode === "tokens";
       document.body.className = tokensOnly ? "tokens-only" : "";
-      document.title = tokensOnly ? t.titleTokens : t.title;
+      applyTitle();
     }
     if (data.locale && data.locale !== language) { language = data.locale; applyLanguage(); }
     $("session").textContent = data.sessionId ? data.sessionId.slice(0, 20) + "…" : t.noSession;
