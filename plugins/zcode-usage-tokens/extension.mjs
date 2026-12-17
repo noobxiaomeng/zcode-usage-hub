@@ -77,25 +77,18 @@ export async function activate(ctx) {
   }
 
   function render(state) {
-    const snapshot = state?.snapshot ?? null;
-    // 没有任何已完成请求的会话按「无数据」显示。
-    if (!snapshot?.session?.requests) {
+    const scoped = sessionScope(state?.snapshot ?? null, { includeSubagents });
+    // 主对话没有任何已完成的请求时按「无数据」显示；子代理那一行照常。
+    if (!scoped.session?.requests) {
       return {
         text: tokenStatusText({ totalTokens: null, cacheHitRate: null }, copy),
-        tooltip: tokenTooltipText({ turn: snapshot?.turn ?? null, session: null }, copy),
+        tooltip: tokenTooltipText({ turn: state?.snapshot?.turn ?? null, session: null, subagents: scoped.subagents }, copy),
       };
     }
-    const scoped = sessionScope(snapshot, { includeSubagents });
     return {
       text: tokenStatusText({ totalTokens: scoped.session.totalTokens, cacheHitRate: scoped.session.cacheHitRate }, copy),
-      tooltip: tokenTooltipText({ turn: snapshot?.turn ?? null, ...scoped }, copy),
+      tooltip: tokenTooltipText({ turn: state?.snapshot?.turn ?? null, ...scoped }, copy),
     };
-  }
-
-  // 面板只认 snapshot.session：并入时把它换成并入后的会话视图，其余字段（含 subagents）原样。
-  function scopedSnapshot(snapshot) {
-    const scoped = sessionScope(snapshot, { includeSubagents });
-    return scoped.merged ? { ...snapshot, session: scoped.session } : snapshot;
   }
 
   function update(patch, scope) {
@@ -155,12 +148,17 @@ export async function activate(ctx) {
       snapshot: {
         run: async (_input, { view } = {}) => {
           const sessionId = view?.sessionId ?? null;
+          const snapshot = sessionId ? await readSessionSnapshot(dbPath, sessionId) : null;
+          // 面板只认 snapshot.session：并入时把它换成并入后的会话视图，其余字段（含 subagents）原样。
+          // includeSubagents 回报的是「这份快照确实并入了」而不是开关原值：面板凭它写合计标签，
+          // 旧版库没有子代理数据时开关打开也不算并入。
+          const scoped = sessionScope(snapshot, { includeSubagents });
           return {
             sessionId,
             locale: copy.lang,
             live: null,
-            snapshot: sessionId ? scopedSnapshot(await readSessionSnapshot(dbPath, sessionId)) : null,
-            includeSubagents,
+            snapshot: scoped.merged ? { ...snapshot, session: scoped.session } : snapshot,
+            includeSubagents: scoped.merged,
             mode: "tokens",
           };
         },
