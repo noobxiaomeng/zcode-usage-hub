@@ -105,7 +105,7 @@ test("older ZCode versions never touch the slot", async (t) => {
 test("activation writes an app placeholder and restores each visible session", async (t) => {
   const h = await setup(t, { fx: seededDb(), visible: ["sess-a", "sess-b"] });
   assert.equal(h.last("app").text, "— tok · 命中率 —%");
-  assert.equal(h.last("sess-a").text, "2.2k tok · 命中率 90%");
+  assert.equal(h.last("sess-a").text, "2.2k tok · 命中 90%");
   assert.equal(h.last("sess-b").text, "— tok · 命中率 —%");
   assert.equal(h.last("sess-a").tooltip, [
     "本轮 输入 2k · 输出 150 · 缓存命中 1.8k（90%）", "会话 输入 2k · 输出 150 · 缓存命中 1.8k（90%）", "会话合计 2.2k tok", "", "点击打开 Token 面板 →",
@@ -118,10 +118,10 @@ test("a finished request refreshes the chip; a streaming event alone does not", 
   const h = await setup(t, { fx: seededDb() });
   h.fx.addRequest("sess-a", "t1", segment({ startedAt: 5000, firstTokenAt: 5100, completedAt: 6100, output: 100 }));
   await h.generate("sess-a", "streaming");
-  assert.equal(h.last("sess-a").text, "2.2k tok · 命中率 90%");
+  assert.equal(h.last("sess-a").text, "2.2k tok · 命中 90%");
   await h.generate("sess-a", "final");
   // 新增一段：输入 1000、输出 100 → 合计 3250 → 紧凑显示 3.3k
-  assert.equal(h.last("sess-a").text, "3.3k tok · 命中率 90%");
+  assert.equal(h.last("sess-a").text, "3.3k tok · 命中 90%");
 });
 
 test("generation events for sessions that are not visible are ignored", async (t) => {
