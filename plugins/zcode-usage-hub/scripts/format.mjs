@@ -122,12 +122,15 @@ function quotaRow(view, copy, { detail = false, note = true, legend = true } = {
 }
 
 // 缓存命中：命中（缓存读取）token 数占输入 token 的比例。
+const count = (value) => (Number.isFinite(value) ? compact(value) : DASH);
+const hitRate = (value) => `${formatPercent(value)}%`;
+
 // 会话口径：默认只算主对话；并入时把子代理的 token 加进会话，命中率按并入后的输入重算。步数不并入（步 = 主对话请求数）。
-// 子代理用量不可用（旧版库）时视同关闭。
+// 子代理用量不可用（旧版库）或确实没有子代理时视同关闭：数字与标注都与关闭时一样。
 export function sessionScope(snapshot, { includeSubagents = false } = {}) {
   const session = snapshot?.session ?? null;
   const subagents = snapshot?.subagents ?? null;
-  if (!session || !includeSubagents || !subagents) return { session, subagents, merged: false };
+  if (!session || !includeSubagents || !subagents?.sessions) return { session, subagents, merged: false };
   const input = session.inputTokens + subagents.inputTokens;
   const cacheRead = session.cacheReadTokens + subagents.cacheReadTokens;
   return {
@@ -144,9 +147,6 @@ export function sessionScope(snapshot, { includeSubagents = false } = {}) {
     merged: true,
   };
 }
-
-const count = (value) => (Number.isFinite(value) ? compact(value) : DASH);
-const hitRate = (value) => `${formatPercent(value)}%`;
 
 // 中文：同一步数写法由宽到窄（数字与「轮 / 步」之间留空格 → 不留 → 连「·」两侧也不留），再换更短的步数写法。
 const zhStepForms = ({ turns, steps, rate }) => [

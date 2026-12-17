@@ -241,6 +241,9 @@ test("sessionScope merges subagent tokens only when asked", () => {
   assert.deepEqual(merged.session, { requests: 10, inputTokens: 7000, outputTokens: 460, reasoningTokens: 50, cacheReadTokens: 4900, cacheHitRate: 0.7, totalTokens: 7460 });
   // 子代理用量不可用（旧版库）时视同关闭
   assert.deepEqual(sessionScope({ ...scopeSnapshot, subagents: null }, { includeSubagents: true }), { session: scopeSnapshot.session, subagents: null, merged: false });
+  // 数据可用但确实没有子代理：没有什么可并入，与关闭时完全一样，不标「含子代理」
+  const none = { sessions: 0, requests: 0, inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheReadTokens: 0, cacheHitRate: null, totalTokens: 0 };
+  assert.deepEqual(sessionScope({ ...scopeSnapshot, subagents: none }, { includeSubagents: true }), { session: scopeSnapshot.session, subagents: none, merged: false });
   assert.deepEqual(sessionScope(null, { includeSubagents: true }), { session: null, subagents: null, merged: false });
 });
 
