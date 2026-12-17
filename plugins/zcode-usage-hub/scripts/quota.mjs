@@ -36,10 +36,10 @@ export function createQuotaService({ fetch: fetchImpl = globalThis.fetch, now = 
     }
   }
 
-  async function request(provider, key) {
+  async function request(provider, key, account) {
     let response;
     try {
-      response = await fetchImpl(provider.url(hints.get(provider.id)), { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(timeoutMs) });
+      response = await fetchImpl(provider.url({ ...hints.get(provider.id), ...account }), { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(timeoutMs) });
     } catch (error) {
       throw new Error(error?.name === "TimeoutError" || error?.name === "AbortError" ? "timeout" : "network");
     }
@@ -55,7 +55,7 @@ export function createQuotaService({ fetch: fetchImpl = globalThis.fetch, now = 
     return result;
   }
 
-  async function refreshOne(id) {
+  async function refreshOne(id, account = {}) {
     const provider = byId.get(id);
     const good = lastGood.get(id);
     if (good && now() - good.fetchedAt < provider.ttlMs) {
@@ -65,7 +65,7 @@ export function createQuotaService({ fetch: fetchImpl = globalThis.fetch, now = 
     const key = keys.get(id);
     if (!key) return latest.set(id, failResult(provider, "no-key", now())).get(id);
     if (!inFlight.has(id)) {
-      inFlight.set(id, request(provider, key).then(
+      inFlight.set(id, request(provider, key, account).then(
         (result) => { lastGood.set(id, result); persist(); return result; },
         // 失败回退上次成功值并标 stale；从未成功过才返回失败。
         (error) => (good ? { ...good, stale: true } : failResult(provider, error.message, now())),
@@ -95,7 +95,11 @@ export function createQuotaService({ fetch: fetchImpl = globalThis.fetch, now = 
     },
     sourceFor: (providerId) => classifyProvider(providerId, rules, providers)?.provider ?? null,
     // 返回给定来源的最新结果；按 TTL 决定是否真的发请求。
-    refresh: (sourceIds) => Promise.all([...new Set(sourceIds)].filter((id) => byId.has(id)).map(refreshOne)),
+    // providerId 是当前会话的 provider：同一来源的不同账号要打不同端点（如 z.ai 国际站）。
+    refresh: (sourceIds, { providerId } = {}) => {
+      const source = providerId ? classifyProvider(providerId, rules, providers)?.provider : null;
+      return Promise.all([...new Set(sourceIds)].filter((id) => byId.has(id)).map((id) => refreshOne(id, source?.id === id ? { providerId } : {})));
+    },
     // 有 key 或有历史值的来源（面板应展示的全部）。
     withKeys: () => providers.map((provider) => provider.id).filter((id) => keys.has(id) || lastGood.has(id)),
     all: () => providers.map((provider) => latest.get(provider.id)).filter(Boolean),

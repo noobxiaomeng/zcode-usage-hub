@@ -95,7 +95,7 @@
       <label>OpenCode Go API Key（可选覆盖）<input type="password" name="opencodeGoApiKey" /></label>
       <label>ZCode 数据目录（可选）<input type="text" name="dataRoot" placeholder="留空自动探测" /></label>
       <div class="row"><button type="submit" data-i18n="save">保存</button><span id="saveState" class="note"></span></div>
-      <div class="note" data-i18n="settingsNote">留空保存即清除该项；密钥只保存在 ZCode 插件设置里，面板不会回显。</div>
+      <div class="note" data-i18n="settingsNote">密钥留空保存则保持不变；数据目录留空保存则恢复自动探测。密钥只保存在 ZCode 插件设置里，面板不会回显。</div>
     </form>
   </div>
 </section>
@@ -106,22 +106,22 @@
   var copy = {
     zh: {
       title: "用量与额度", turns: "对话轮数", rate: "生成速率", ttft: "首字延迟", quota: "剩余额度", turn: "本轮", session: "会话累计",
-      sources: "额度来源", settings: "配置", save: "保存", settingsNote: "留空保存即清除该项；密钥只保存在 ZCode 插件设置里，面板不会回显。",
+      sources: "额度来源", settings: "配置", save: "保存", settingsNote: "密钥留空保存则保持不变；数据目录留空保存则恢复自动探测。密钥只保存在 ZCode 插件设置里，面板不会回显。",
       connecting: "连接中…", live: "实时", offline: "未连接：请在 ZCode 面板中打开", noHost: "当前环境没有 ZCode 面板接口",
       saved: "已保存", saveFailed: "保存失败", running: "进行中", finished: "已结束", pending: "进行中/排队",
-      segments: "请求段数", peak: "峰值", avg: "均速", elapsed: "本轮耗时", output: "输出", reasoning: "思考", cacheHit: "缓存命中",
-      requests: "请求数", input: "输入", cacheRead: "缓存读取", trend: "近期走势", noTurn: "本轮尚无已完成的请求", noData: "暂无数据",
+      segments: "请求段数", peak: "峰值", avg: "均速", elapsed: "本轮耗时", output: "输出", reasoning: "思考", cacheHit: "缓存命中", cacheHitRate: "命中率",
+      requests: "请求数", input: "输入", total: "合计（输入+输出）", trend: "近期走势", noTurn: "本轮尚无已完成的请求", noData: "暂无数据",
       noKey: "未配置 Key：在右侧填写后保存", failed: "查询失败", cached: "缓存值", resetsIn: "重置", resetsSoon: "即将重置",
       left: "剩余", noSource: "当前 provider 没有对应的额度接口", noQuota: "没有可用的额度来源，请在配置里填写 API Key",
       noSession: "未识别到会话"
     },
     en: {
       title: "Usage & Quota", turns: "Turns", rate: "Rate", ttft: "TTFT", quota: "Quota", turn: "This turn", session: "Session total",
-      sources: "Quota sources", settings: "Settings", save: "Save", settingsNote: "Saving an empty field clears it. Keys live only in the ZCode plugin settings and are never shown here.",
+      sources: "Quota sources", settings: "Settings", save: "Save", settingsNote: "Saving an empty key field leaves it unchanged; an empty data directory restores auto-detection. Keys live only in the ZCode plugin settings and are never shown here.",
       connecting: "Connecting…", live: "live", offline: "Disconnected: open this view inside ZCode", noHost: "ZCode host API is not available here",
       saved: "Saved", saveFailed: "Save failed", running: "running", finished: "finished", pending: "in progress / queued",
-      segments: "Segments", peak: "Peak", avg: "Avg", elapsed: "Turn time", output: "Output", reasoning: "Reasoning", cacheHit: "Cache hit",
-      requests: "Requests", input: "Input", cacheRead: "Cache read", trend: "Recent rate", noTurn: "No completed request in this turn yet", noData: "No data",
+      segments: "Segments", peak: "Peak", avg: "Avg", elapsed: "Turn time", output: "Output", reasoning: "Reasoning", cacheHit: "Cache hit", cacheHitRate: "Hit rate",
+      requests: "Requests", input: "Input", total: "Total (in + out)", trend: "Recent rate", noTurn: "No completed request in this turn yet", noData: "No data",
       noKey: "Key not set: enter it under Settings", failed: "Lookup failed", cached: "cached", resetsIn: "resets in", resetsSoon: "resets soon",
       left: "left", noSource: "No quota source for the current provider", noQuota: "No quota source available. Add an API key under Settings.",
       noSession: "No session detected"
@@ -139,10 +139,11 @@
   function duration(ms) {
     if (!Number.isFinite(ms) || ms < 0) return DASH;
     if (ms < 10000) return (ms / 1000).toFixed(1) + "s";
-    if (ms < 60000) return Math.round(ms / 1000) + "s";
-    var minutes = Math.floor(ms / 60000);
-    if (minutes < 60) return minutes + "m" + String(Math.round((ms % 60000) / 1000)).padStart(2, "0") + "s";
-    return Math.floor(minutes / 60) + "h" + String(minutes % 60).padStart(2, "0") + "m";
+    // 先把秒四舍五入再拆分，59.5 秒才不会显示成 1m60s
+    var seconds = Math.round(ms / 1000);
+    if (ms < 60000) return seconds + "s";
+    if (seconds < 3600) return Math.floor(seconds / 60) + "m" + String(seconds % 60).padStart(2, "0") + "s";
+    return Math.floor(seconds / 3600) + "h" + String(Math.floor((seconds % 3600) / 60)).padStart(2, "0") + "m";
   }
   function percent(ratio) {
     if (!Number.isFinite(ratio)) return DASH;
@@ -215,15 +216,15 @@
 
     var turn = snapshot && snapshot.turn;
     if (!turn) {
-      rows($("turn"), [[t.segments, "0"], [t.elapsed, DASH]]);
+      rows($("turn"), [[t.segments, "0 · " + t.noTurn], [t.elapsed, DASH]]);
       $("spark").textContent = "";
     } else {
       rows($("turn"), [
         [t.segments, turn.segments + " (" + (turn.status === "running" ? t.running : turn.status) + ")"],
         [t.peak + " / " + t.avg, rate(turn.peakTps) + " / " + rate(turn.avgTps) + " tok/s"],
         [t.elapsed, duration(turn.elapsedMs)],
-        [t.output + " / " + t.reasoning, compact(turn.outputTokens) + " / " + compact(turn.reasoningTokens) + " tok"],
-        [t.cacheHit, percent(turn.inputTokens > 0 ? turn.cacheReadTokens / turn.inputTokens : null) + "%"]
+        [t.input + " / " + t.output + " / " + t.cacheHit, compact(turn.inputTokens) + " / " + compact(turn.outputTokens) + " / " + compact(turn.cacheReadTokens) + " tok"],
+        [t.cacheHitRate, percent(turn.cacheHitRate) + "%"]
       ]);
       $("spark").textContent = bars(turn.spark);
     }
@@ -233,10 +234,11 @@
       [t.input, compact(session.inputTokens) + " tok"],
       [t.output, compact(session.outputTokens) + " tok"],
       [t.reasoning, compact(session.reasoningTokens) + " tok"],
-      [t.cacheRead, compact(session.cacheReadTokens) + " tok"],
-      [t.cacheHit, percent(session.cacheHitRate) + "%"],
+      [t.cacheHit, compact(session.cacheReadTokens) + " tok"],
+      [t.cacheHitRate, percent(session.cacheHitRate) + "%"],
+      [t.total, compact(session.totalTokens) + " tok"],
       [t.trend, bars(snapshot.trend)]
-    ] : []);
+    ] : [[t.requests, t.noData]]);
   }
 
   function unit(text) { var small = document.createElement("small"); small.textContent = text; return small; }
@@ -250,8 +252,9 @@
       if (first) $("k-quota").replaceChildren(document.createTextNode(first.display[language] + " "), unit(first.label || first.source));
     }
     if (!data.results.length) {
+      // 没有任何额度结果：有来源却没结果 → 查询失败；知道 provider 但没有对应来源 → 无接口；不知道 provider → 提示配置。
       var empty = document.createElement("div"); empty.className = "note";
-      empty.textContent = data.currentSource ? t.failed : t.noQuota;
+      empty.textContent = data.currentSource ? t.failed : data.providerKnown ? t.noSource : t.noQuota;
       box.appendChild(empty);
       return;
     }

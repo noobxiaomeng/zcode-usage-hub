@@ -103,14 +103,18 @@ export async function activate(ctx) {
 
   // 每个可见会话一份状态：当前 provider、事件带来的实时值、库内快照。
   const sessions = new Map();
+  let latestProviderId = null; // 最近一次生成 / 选中的 provider：同一额度源的不同账号可能要打不同端点
   function stateFor(sessionId) {
     let state = sessions.get(sessionId);
     if (!state) {
-      state = { providerId: null, live: null, snapshot: null, snapshotAt: 0 };
+      state = { providerId: null, live: null, snapshot: null };
       sessions.set(sessionId, state);
     }
     return state;
   }
+
+  // 后台刷新的任何失败都只记一次日志，绝不变成宿主里的未处理拒绝。
+  const guarded = (subject, work) => Promise.resolve(work).catch((error) => warnOnce(subject, error));
 
   function quotaNote(state, result, provider) {
     if (!state?.providerId) return null;
@@ -125,7 +129,6 @@ export async function activate(ctx) {
     const snapshot = state?.snapshot ?? null;
     const live = state?.live ?? null;
     const turn = snapshot?.turn ?? null;
-    const running = turn?.status === "running";
     const result = state?.providerId ? quota.current(state.providerId) : undefined;
     const rate = live?.rate ?? turn?.tps ?? null;
     const ttftMs = live?.ttftMs ?? turn?.ttftMs ?? null;
@@ -139,10 +142,12 @@ export async function activate(ctx) {
         peakTps: turn?.peakTps ?? null,
         avgTps: turn?.avgTps ?? null,
         ttftMs,
-        elapsedMs: turn ? turn.elapsedMs + (running ? Date.now() - (state.snapshotAt || Date.now()) : 0) : null,
-        outputTokens: turn?.outputTokens ?? 0,
-        reasoningTokens: turn?.reasoningTokens ?? 0,
-        cacheHitRate: snapshot?.session.cacheHitRate ?? null,
+        elapsedMs: turn?.elapsedMs ?? null,
+        inputTokens: turn?.inputTokens ?? null,
+        outputTokens: turn?.outputTokens ?? null,
+        cacheReadTokens: turn?.cacheReadTokens ?? null,
+        cacheHitRate: turn?.cacheHitRate ?? null,
+        session: snapshot?.session ?? null,
         quotas: result?.ok ? [result] : [],
         quotaNote: quotaNote(state, result, state?.providerId ? quota.sourceFor(state.providerId) : undefined),
       }, copy),
@@ -164,8 +169,7 @@ export async function activate(ctx) {
 
   async function refreshStats(sessionId) {
     const state = stateFor(sessionId);
-    state.snapshot = await readSessionSnapshot(dbPath, sessionId, { onError: (error) => warnOnce("usage statistics", error) });
-    state.snapshotAt = Date.now();
+    state.snapshot = await readSessionSnapshot(dbPath, sessionId, { onError: (error) => warnOnce("usage database", error) });
     state.providerId ||= state.snapshot?.provider?.providerId ?? null;
     show(sessionId);
   }
@@ -178,6 +182,7 @@ export async function activate(ctx) {
     } catch (error) {
       warnOnce("session context", error);
     }
+    latestProviderId = state.providerId || latestProviderId;
   }
 
   // 刷新有 key 的来源，以及各会话当前 provider 对应的来源（没 key 的会得到 no-key 结果，用于提示）。
@@ -189,7 +194,7 @@ export async function activate(ctx) {
     }
     if (!wanted.size) return;
     try {
-      await quota.refresh([...wanted]);
+      await quota.refresh([...wanted], { providerId: latestProviderId });
     } catch (error) {
       warnOnce("quota", error);
     }
@@ -201,8 +206,11 @@ export async function activate(ctx) {
     await refreshStats(sessionId);
   }
 
+  // 只跟踪仍然可见的会话：离开工作台的会话不再被定时刷新。
   async function restoreVisible(visible) {
-    await Promise.all([...new Set(visible.map((item) => item.sessionId).filter(Boolean))].map(restore));
+    const ids = new Set(visible.map((item) => item.sessionId).filter(Boolean));
+    for (const sessionId of sessions.keys()) if (!ids.has(sessionId)) sessions.delete(sessionId);
+    await Promise.all([...ids].map(restore));
     await refreshQuota();
   }
 
@@ -215,13 +223,16 @@ export async function activate(ctx) {
     show(null);
     for (const sessionId of sessions.keys()) show(sessionId);
   });
-  ctx.settings?.onDidChange?.(() => configure().then(refreshQuota));
-  ctx.workbench.onDidChange(({ sessions: visible } = {}) => restoreVisible(visible ?? []));
+  ctx.settings?.onDidChange?.(() => guarded("settings", configure().then(refreshQuota)));
+  ctx.workbench.onDidChange((event) => guarded("workbench", restoreVisible(event?.sessions ?? [])));
 
   ctx.models.onDidGenerate(({ sessionId, requestId, model, phase, outputTokensPerSecond: rate, timeToFirstTokenMs }) => {
     if (!sessionId) return undefined;
     const state = stateFor(sessionId);
-    if (model?.providerId) state.providerId = model.providerId;
+    if (model?.providerId) {
+      state.providerId = model.providerId;
+      latestProviderId = model.providerId;
+    }
     const newRequest = state.live?.requestId !== requestId;
     state.live = {
       requestId,
@@ -234,10 +245,12 @@ export async function activate(ctx) {
     return phase === "streaming" ? (newRequest ? refreshStats(sessionId) : undefined) : Promise.all([refreshStats(sessionId), refreshQuota()]);
   });
 
-  const timer = setInterval(() => {
-    for (const sessionId of sessions.keys()) refreshStats(sessionId);
-    refreshQuota();
-  }, REFRESH_MS);
+  // 定时刷新全部可见会话与额度；返回本次刷新的 promise，便于等待一轮刷新结束。
+  function tick() {
+    const work = [...sessions.keys()].map((sessionId) => guarded("usage database", refreshStats(sessionId)));
+    return Promise.all([...work, guarded("quota", refreshQuota())]);
+  }
+  const timer = setInterval(tick, REFRESH_MS);
   timer.unref?.();
 
   ctx.views.register(VIEW_ID, {
@@ -264,6 +277,7 @@ export async function activate(ctx) {
           return {
             results: quota.all(),
             currentSource: state?.providerId ? quota.sourceFor(state.providerId)?.id ?? null : null,
+            providerKnown: Boolean(state?.providerId),
           };
         },
       },

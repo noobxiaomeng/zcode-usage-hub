@@ -120,3 +120,18 @@ test("every provider declares its identity, settings key and TTL", () => {
     ["opencode-go", "opencodeGoApiKey", 300_000, "quota"],
   ]);
 });
+
+test("missing numeric fields are never turned into zero", () => {
+  // 字段缺失不是余额为 0：解析失败就返回 null，绝不能显示 ¥0.00 / 余0% / 余100%
+  assert.equal(deepseek.parse({ balance_infos: [{ currency: "CNY", total_balance: null, granted_balance: null, topped_up_balance: null }] }, at), null);
+  assert.equal(deepseek.parse({ balance_infos: [{ currency: "CNY", total_balance: "", granted_balance: "0.00", topped_up_balance: "0.00" }] }, at), null);
+  assert.equal(opencodeGo.parse({ usage: { rolling: { status: "ok", percent: null, resetsAt: "2026-12-17T11:48:43.000Z" } } }, at), null);
+  const glm = glmPlan.parse({ code: 200, data: { limits: [{ type: "CREDIT_LIMIT", unit: 3, number: 5, usage: 2000, currentValue: 200, remaining: null, percentage: 10 }] } }, at);
+  assert.equal(glm.windows[0].remaining, null);
+  assert.equal(glm.windows[0].percentRemaining, 0.9);
+});
+
+test("GLM plan uses the international endpoint for z.ai accounts", () => {
+  assert.equal(glmPlan.url({ providerId: "account:zai-cn-plan", baseUrl: null }), "https://api.z.ai/api/monitor/usage/quota/limit");
+  assert.equal(glmPlan.url({ providerId: "account:bigmodel-individual-coding-plan", baseUrl: null }), "https://open.bigmodel.cn/api/monitor/usage/quota/limit");
+});

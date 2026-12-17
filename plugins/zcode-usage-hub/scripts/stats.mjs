@@ -60,16 +60,22 @@ function summarizeTurn(db, sessionId, turnId, rows, now) {
   const first = rows[0];
   const last = rows[rows.length - 1];
   const column = (name) => rows.reduce((total, row) => total + sum(row[name]), 0);
+  const input = column("input_tokens");
+  const cacheRead = column("cache_read_input_tokens");
+  const status = turnStatus(db, sessionId, turnId);
+  // 进行中的轮次：请求段落库有延迟，耗时以「现在」为准，否则会停在最后一段结束的时刻。
+  const end = status === "running" || !isFinite(last?.completed_at) ? now : last.completed_at;
   return {
     turnId,
-    status: turnStatus(db, sessionId, turnId),
+    status,
     segments: rows.length,
     ttftMs: rows.map((row) => row.time_to_first_token_ms).find(isFinite) ?? null,
-    elapsedMs: Math.max(0, (isFinite(last?.completed_at) ? last.completed_at : now) - first.started_at),
+    elapsedMs: Math.max(0, end - first.started_at),
     outputTokens: column("output_tokens"),
     reasoningTokens: column("reasoning_tokens"),
-    inputTokens: column("input_tokens"),
-    cacheReadTokens: column("cache_read_input_tokens"),
+    inputTokens: input,
+    cacheReadTokens: cacheRead,
+    cacheHitRate: input > 0 ? cacheRead / input : null,
     tps: rated.at(-1) ?? null,
     peakTps: rated.length ? Math.max(...rated) : null,
     avgTps: rated.length ? round1(rated.reduce((total, tps) => total + tps, 0) / rated.length) : null,
@@ -88,6 +94,7 @@ function snapshot(db, sessionId, now) {
     turn = summarizeTurn(db, sessionId, last.turn_id, rows, now);
   }
   const input = sum(totals?.input);
+  const output = sum(totals?.output);
   const cacheRead = sum(totals?.cache);
   return {
     sessionId,
@@ -96,10 +103,11 @@ function snapshot(db, sessionId, now) {
     session: {
       requests: totals?.requests ?? 0,
       inputTokens: input,
-      outputTokens: sum(totals?.output),
+      outputTokens: output,
       reasoningTokens: sum(totals?.reasoning),
       cacheReadTokens: cacheRead,
       cacheHitRate: input > 0 ? cacheRead / input : null,
+      totalTokens: input + output,
     },
     trend: recent.map((row) => rateFor(row).tps).reverse(),
     provider: last?.provider_id ? { providerId: last.provider_id, modelId: last.model_id ?? null } : null,
@@ -119,12 +127,16 @@ export function getSessionSnapshot(db, sessionId, { now = Date.now(), onError } 
 
 // 每次读取单独开一个只读连接、读完即关：不长期占用 ZCode 的库文件（Windows 上残留句柄会锁文件）。
 // 库文件不存在时返回 null 且不调用 onError（由调用方在启动时检查一次并告警）。
-export async function readSessionSnapshot(dbPath, sessionId, options = {}) {
-  const db = await openUsageDb(dbPath);
+export async function readSessionSnapshot(dbPath, sessionId, { now, onError } = {}) {
+  const db = await openUsageDb(dbPath, { onError });
   if (!db) return null;
   try {
-    return getSessionSnapshot(db, sessionId, options);
+    return getSessionSnapshot(db, sessionId, { now, onError });
   } finally {
-    db.close();
+    try {
+      db.close();
+    } catch (error) {
+      onError?.(error);
+    }
   }
 }

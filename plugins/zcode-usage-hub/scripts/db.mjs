@@ -10,13 +10,14 @@ export function defaultDbPath() {
   return process.env.ZCODE_USAGE_DB || path.join(os.homedir(), ".zcode", "cli", "db", "db.sqlite");
 }
 
-// 文件不存在、运行时没有 node:sqlite 或打开失败都返回 null，由调用方降级显示。
-export async function openUsageDb(dbPath = defaultDbPath()) {
+// 文件不存在返回 null（调用方只在启动时为此告警一次）；运行时没有 node:sqlite 或打开失败也返回 null，并把原因交给 onError。
+export async function openUsageDb(dbPath = defaultDbPath(), { onError } = {}) {
   if (!existsSync(dbPath)) return null;
   try {
     const { DatabaseSync } = await import("node:sqlite");
     return new DatabaseSync(dbPath, { readOnly: true });
-  } catch {
+  } catch (error) {
+    onError?.(error);
     return null;
   }
 }

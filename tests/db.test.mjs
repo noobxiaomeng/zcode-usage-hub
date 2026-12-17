@@ -27,3 +27,10 @@ test("readSessionSnapshot returns null without a database file and reports other
   assert.equal(await readSessionSnapshot(fx.path, "sess-a", { onError: (error) => errors.push(error) }), null);
   assert.match(errors[0].message, /no such table/i);
 });
+
+test("readSessionSnapshot reports a database that exists but cannot be opened", async () => {
+  const errors = [];
+  // 目录不是数据库：打开即失败，原因要交给调用方记日志
+  assert.equal(await readSessionSnapshot(tmpdir(), "sess-a", { onError: (error) => errors.push(error) }), null);
+  assert.equal(errors.length, 1);
+});

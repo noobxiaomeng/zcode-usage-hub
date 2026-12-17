@@ -26,7 +26,8 @@ const provider = {
   kind: "quota",
   settingsKey: "bigmodelApiKey",
   ttlMs: 60_000,
-  url: (hint) => `https://${hostOf(hint?.baseUrl) === "api.z.ai" ? "api.z.ai" : "open.bigmodel.cn"}${ENDPOINT}`,
+  // account:zai-* 账号或显式配置了 z.ai 域名时走国际站 api.z.ai，其余打 open.bigmodel.cn。
+  url: (hint) => `https://${/^account:zai/.test(hint?.providerId ?? "") || hostOf(hint?.baseUrl) === "api.z.ai" ? "api.z.ai" : "open.bigmodel.cn"}${ENDPOINT}`,
   matches: ({ providerId, templateId, baseUrl }) =>
     /^account:(bigmodel|zai)-/.test(providerId) || /bigmodel|zhipu|glm|z\.ai/i.test(templateId ?? "") || HOSTS.includes(hostOf(baseUrl)),
   parse(json, { fetchedAt }) {
