@@ -87,7 +87,7 @@ export function buildReport({ sessionId = null, snapshot = null, quotas = [], no
     lines.push(`- 模型：${provider?.modelId ?? "—"}（${provider?.providerId ?? "—"}）`);
     lines.push(`- 对话轮数：${turns.total}（已结束 ${turns.finished} · 进行中 ${turns.pending}）`);
     if (turn) {
-      lines.push(`- 生成速率：${formatRate(turn.tps)} tok/s（本轮 ${turn.segments} 步 · 峰值 ${formatRate(turn.peakTps)} · 均速 ${formatRate(turn.avgTps)}）`);
+      lines.push(`- 生成速率：${formatRate(turn.tps)} tok/s（本轮 ${turn.completedSegments} 步 · 峰值 ${formatRate(turn.peakTps)} · 均速 ${formatRate(turn.avgTps)}）`);
       lines.push(`- 首字延迟 TTFT：${formatDuration(turn.ttftMs)} · 本轮耗时 ${formatDuration(turn.elapsedMs)}${turn.status === "running" ? "（进行中）" : ""}`);
       lines.push(`- 本轮 token：输入 ${compact(turn.inputTokens)} · 输出 ${compact(turn.outputTokens)} · 思考 ${compact(turn.reasoningTokens)} · 缓存命中 ${compact(turn.cacheReadTokens)}（${formatPercent(turn.cacheHitRate)}%）`);
     } else {

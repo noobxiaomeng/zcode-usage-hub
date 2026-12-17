@@ -136,7 +136,7 @@ export async function activate(ctx) {
       text: sessionStatusText({ turns: snapshot?.turns.total ?? null, steps: snapshot?.session.requests ?? 0, rate }, copy),
       tooltip: sessionTooltipText({
         turns: snapshot ? snapshot.turns.total : DASH,
-        turnSteps: turn?.segments ?? 0,
+        turnSteps: turn?.completedSegments ?? 0,
         streaming: live?.streaming === true,
         rate,
         peakTps: turn?.peakTps ?? null,

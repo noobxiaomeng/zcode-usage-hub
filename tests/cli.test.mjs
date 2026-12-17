@@ -30,7 +30,7 @@ test("buildReport lists turns, rate, TTFT, tokens and every quota source", () =>
     sessionId: "sess-a",
     turns: { total: 3, finished: 2, pending: 1 },
     turn: {
-      status: "running", segments: 2, ttftMs: 2204, elapsedMs: 72_000, outputTokens: 3883, reasoningTokens: 2302, inputTokens: 7758, cacheReadTokens: 7000, cacheHitRate: 7000 / 7758,
+      status: "running", segments: 2, completedSegments: 1, ttftMs: 2204, elapsedMs: 72_000, outputTokens: 3883, reasoningTokens: 2302, inputTokens: 7758, cacheReadTokens: 7000, cacheHitRate: 7000 / 7758,
       tps: 43.1, peakTps: 60.2, avgTps: 45, spark: [10, 60.2],
     },
     session: { requests: 12, inputTokens: 50_000, outputTokens: 20_000, reasoningTokens: 2000, cacheReadTokens: 45_000, cacheHitRate: 0.9, totalTokens: 70_000 },
@@ -46,7 +46,8 @@ test("buildReport lists turns, rate, TTFT, tokens and every quota source", () =>
   const report = buildReport({ snapshot, quotas, now: 8_200_000 });
   assert.match(report, /^会话 sess-a/m);
   assert.match(report, /对话轮数：3（已结束 2 · 进行中 1）/);
-  assert.match(report, /生成速率：43\.1 tok\/s（本轮 2 步 · 峰值 60\.2 · 均速 45\.0）/);
+  // 「步」只算已完成的请求：本轮两段里有一段还在进行中
+  assert.match(report, /生成速率：43\.1 tok\/s（本轮 1 步 · 峰值 60\.2 · 均速 45\.0）/);
   assert.match(report, /首字延迟 TTFT：2\.2s/);
   assert.match(report, /本轮 token：输入 7\.8k · 输出 3\.9k · 思考 2\.3k · 缓存命中 7k（90\.2%）/);
   assert.match(report, /会话累计：12 步 · 输入 50k · 输出 20k · 思考 2k · 缓存命中 45k（90%） · 合计 70k tok/);

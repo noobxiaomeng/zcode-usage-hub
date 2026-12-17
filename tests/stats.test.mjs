@@ -73,6 +73,19 @@ test("the current turn aggregates its main_turn segments only", (t) => {
   assert.deepEqual(provider, { providerId: "p2", modelId: "m2" });
 });
 
+test("a step counts once its request has completed", (t) => {
+  const fx = fixture(t);
+  const s = "sess-a";
+  fx.addRequest(s, "t1", segment({ startedAt: 1000 }));
+  fx.addRequest(s, "t1", segment({ startedAt: 3000 }));
+  fx.addRequest(s, "t1", segment({ startedAt: 5000, firstTokenAt: null, completedAt: null, durationMs: null, ttftMs: null, status: "running" }));
+  const { turn, session } = getSessionSnapshot(fx.db, s, { now: 6000 });
+  // segments 是本轮全部请求（含进行中的），completedSegments 与 session.requests 同口径
+  assert.equal(turn.segments, 3);
+  assert.equal(turn.completedSegments, 2);
+  assert.equal(session.requests, 2);
+});
+
 test("rateFor marks short, empty, over-long and untimed segments invalid", () => {
   assert.deepEqual(rateFor({ first_token_at: 0, completed_at: 1000, output_tokens: 100 }), { genMs: 1000, tps: 100 });
   assert.equal(rateFor({ first_token_at: 0, completed_at: 199, output_tokens: 100 }).tps, null);
