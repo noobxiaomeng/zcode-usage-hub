@@ -1,10 +1,10 @@
 {
   "name": "zcode-usage-hub",
-  "version": "0.2.0",
-  "description": "Shows turn count, tok/s, TTFT, token totals with cache hit rate and remaining quota at the bottom of the ZCode Desktop composer; hover for details, click for a dashboard, /usage for a report. Requires ZCode 3.18.2+.",
+  "version": "0.3.0",
+  "description": "Shows a session chip with turns, steps and tok/s at the bottom of the ZCode Desktop composer; hover for rate, timing and remaining quota, click for a dashboard, /usage for a report. Install the companion zcode-usage-tokens for the token chip. Requires ZCode 3.18.2+.",
   "description_i18n": {
-    "en": "Shows turn count, tok/s, TTFT, token totals with cache hit rate and remaining quota at the bottom of the ZCode Desktop composer; hover for details, click for a dashboard, /usage for a report. Requires ZCode 3.18.2+.",
-    "zh-CN": "在 ZCode 桌面端输入框底部显示对话轮数、tok/s、首字延迟、token 用量（含缓存命中率）与剩余额度；悬停看详情，点击打开面板，/usage 输出报告（需 ZCode ≥ 3.18.2）。"
+    "en": "Shows a session chip with turns, steps and tok/s at the bottom of the ZCode Desktop composer; hover for rate, timing and remaining quota, click for a dashboard, /usage for a report. Install the companion zcode-usage-tokens for the token chip. Requires ZCode 3.18.2+.",
+    "zh-CN": "在 ZCode 桌面端输入框底部显示会话胶囊（轮数 · 步数 · tok/s）；悬停看速率、耗时与剩余额度，点击打开面板，/usage 输出报告。Token 胶囊由伴生插件 zcode-usage-tokens 提供（需 ZCode ≥ 3.18.2）。"
   },
   "author": {
     "name": "noobxiaomeng"

@@ -1,18 +1,21 @@
 # zcode-usage-hub
 
-ZCode 桌面端原生插件：在输入框底栏常驻显示当前会话的 **对话轮数 · 生成速率（tok/s）· 首字延迟（TTFT）· 剩余额度**，悬停看详情（含本轮 / 会话的输入、输出、缓存命中 token 数与命中率），点击打开面板，`/usage` 输出文字报告。需 ZCode ≥ 3.18.2（扩展 API 1.4.0）。
+ZCode 桌面端原生插件：在输入框底栏常驻两个胶囊——**会话胶囊**「`1 轮 67 步 · 130 tok/s`」与 **Token 胶囊**「`6.4M tok · 命中率 99%`」。悬停看详情（速率、耗时、本轮 / 会话 token、剩余额度），点击打开面板，`/usage` 输出文字报告。需 ZCode ≥ 3.18.2（扩展 API 1.4.0）。
 
-A native ZCode Desktop extension that shows the current session's turn count, tok/s, TTFT and remaining quota in the composer status slot, with a hover card (token totals and cache hit rate included), a dashboard view and a `/usage` command.
+A native ZCode Desktop extension pair: a **session chip** (`1 轮 67 步 · 130 tok/s`) and a **token chip** (`6.4M tok · 命中率 99%`) in the composer status slot, with hover cards (rate, timing, turn / session tokens, remaining quota), dashboards and a `/usage` command.
 
 ```
-轮3 · 64.2tok/s · 首字2.7s · ¥0.61
+[🕐 1 轮 67 步 · 130 tok/s]  [🗄 6.4M tok · 命中率 99%]
 ```
+
+宿主规定每个插件在底栏只能放一个胶囊，所以 token 用量由伴生插件 `zcode-usage-tokens` 提供，两个插件一起装才有完整体验。
 
 ## 功能
 
-- 底栏状态条：轮数、速率（生成中为实时估算，结束后为该请求的实测值）、TTFT、当前 provider 的额度；放不下时按 轮数 > 速率 > TTFT > 额度 的优先级省略
-- 悬停卡片：本轮段数、峰值/均速、耗时、本轮与会话的输入 / 输出 / 缓存命中 token 数及命中率、额度来源；生成过程中行数固定不闪动
-- 面板：KPI、本轮明细（输入 / 输出 / 思考 / 缓存命中）与走势、会话累计与合计、额度窗口剩余与重置倒计时、配置表单
+- **会话胶囊**（`zcode-usage-hub`）：轮数、步数、速率（生成中为实时估算，结束后为该请求的实测值）；放不下时依次省略步数、轮数
+- **Token 胶囊**（`zcode-usage-tokens`）：会话总 token（输入 + 输出）与缓存命中率；放不下时依次缩短「命中率」、去掉总 token 的小数
+- 悬停卡片：会话胶囊显示本轮步数、峰值 / 均速、首字延迟、耗时、当前 provider 的剩余额度；Token 胶囊显示本轮与会话的输入 / 输出 / 缓存命中 token 数及命中率；生成过程中行数固定不闪动
+- 面板：KPI、本轮明细（输入 / 输出 / 思考 / 缓存命中）与走势、会话累计与合计、额度窗口剩余与重置倒计时、配置表单；伴生插件另有一个只含 token 的精简面板
 - 额度来源：DeepSeek 余额、GLM Coding Plan（5 小时 / 本周）、OpenCode Go（滚动 / 周 / 月），按当前 provider 自动选择，失败时回退上次成功值并标记为缓存值
 - 只读：不修改 ZCode 的任何文件；API Key 只在内存里发给对应厂商
 
@@ -20,7 +23,7 @@ A native ZCode Desktop extension that shows the current session's turn count, to
 
 本仓库根目录即插件市场清单。
 
-**桌面端**：插件市场 → 添加 → 添加插件市场 → 粘贴本仓库地址（或本地克隆目录）→ 在「个人」里找到「用量与额度 / Usage & Quota」→ 安装 → 新建任务使用。
+**桌面端**：插件市场 → 添加 → 添加插件市场 → 粘贴本仓库地址（或本地克隆目录）→ 在「个人」里找到「用量与额度 / Usage & Quota」→ 安装 → 新建任务使用。想要 Token 胶囊再把「Token 用量 / Token Usage」也装上。
 
 **命令行**：
 
@@ -30,6 +33,8 @@ node <ZCode 安装目录>/resources/glm/zcode.cjs plugins marketplace add noobxi
 
 ## 配置
 
+伴生插件 `zcode-usage-tokens` 没有任何配置，不读 API Key。
+
 设置 → 插件 → zcode-usage-hub：
 
 | 键 | 说明 |
@@ -38,7 +43,7 @@ node <ZCode 安装目录>/resources/glm/zcode.cjs plugins marketplace add noobxi
 | `deepseekApiKey` / `opencodeGoApiKey` | 可选；默认自动读取 ZCode 里对应 provider 的明文 Key |
 | `dataRoot` | 可选；ZCode 数据根目录，留空自动探测 |
 
-口径与实现细节见 [plugins/zcode-usage-hub/README.md](plugins/zcode-usage-hub/README.md)。
+口径与实现细节见 [plugins/zcode-usage-hub/README.md](plugins/zcode-usage-hub/README.md) 与 [plugins/zcode-usage-tokens/README.md](plugins/zcode-usage-tokens/README.md)。
 
 ## 开发
 
@@ -46,10 +51,12 @@ node <ZCode 安装目录>/resources/glm/zcode.cjs plugins marketplace add noobxi
 
 ```bash
 npm test          # 即 node --test tests/*.test.mjs，临时 SQLite 夹具，不读真实数据
+npm run sync      # 把主插件的 scripts/ 与 dashboard/ 同步到伴生插件
 ```
 
 ## 更新记录
 
+- **0.3.0**：底栏改为会话胶囊「轮数 · 步数 · tok/s」，文本按实测字体宽度控制在宿主不截断的范围内（旧版文字过长会被截断）；新增伴生插件 **zcode-usage-tokens 0.1.0**，提供 Token 胶囊「总 token · 缓存命中率」与只含 token 的精简面板；额度移出胶囊，仍在悬停卡片、面板与 `/usage` 中。
 - **0.2.0**：悬停卡片、面板与 `/usage` 新增本轮 / 会话的输入、输出、缓存命中 token 总数与命中率；修复进行中轮次耗时冻结、缺失字段被当成 0、时长进位、z.ai 账号查错站点、英文卡片在开始生成时掉行、离开工作台的会话仍被刷新等问题。
 - **0.1.0**：首个版本。
 
