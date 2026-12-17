@@ -1,10 +1,11 @@
-// 槽位文案：状态条 ≤ 40 字符、卡片 ≤ 200 字符（宿主 strict 校验，超限即报错），中英文。
+// 槽位文案：状态条 ≤ 40 字符且显示宽度放得下（见 STATUS_PX）、卡片 ≤ 200 字符（宿主 strict 校验，超限即报错），中英文。
 export const STATUS_MAX = 40;
 export const TOOLTIP_MAX = 200;
 
 const DASH = "—";
 const BARS = "▁▂▃▄▅▆▇█";
 const compactNumbers = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+const compactWholeNumbers = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 0 });
 
 export function compact(value) {
   return Number.isFinite(value) ? compactNumbers.format(value).replace("K", "k") : String(value);
@@ -44,6 +45,57 @@ export function sparkBars(values) {
 // 轮数十万以内显示精确值，超出才紧凑化。
 const formatTurns = (turns) => (turns < 100_000 ? String(turns) : compact(turns));
 
+// 宿主把底栏胶囊限制为「图标 + 单行文字」、整项最宽 160px，文字区约 130px；界面字号默认 14px 时文字是 12px。
+// 预算按文字放大到 13px 也不截断来定：130 × 12 / 13 ≈ 120。
+export const STATUS_PX = 120;
+
+// Segoe UI 12px 的逐字符实测宽度，单位 0.1px、向上取整，码点 32–126。
+const ASCII_WIDTHS = [
+  34, 35, 48, 71, 65, 99, 96, 28, 37, 37, 50, 83, 26, 48, 26, 47,
+  65, 65, 65, 65, 65, 65, 65, 65, 65, 65, 26, 26, 83, 83, 83, 54, 115,
+  78, 69, 75, 85, 61, 59, 83, 86, 32, 43, 70, 57, 108, 90, 91, 68, 91, 72, 64, 63, 83, 75, 113, 71, 67, 69,
+  37, 46, 37, 83, 50, 33,
+  62, 71, 56, 71, 63, 38, 71, 68, 30, 30, 60, 30, 104, 68, 71, 71, 71, 42, 51, 41, 68, 58, 87, 56, 59, 55,
+  37, 29, 37, 83,
+];
+// 会出现在文案里的少数非 ASCII 符号（同样实测）；汉字、全角标点、箭头及其余未知字符一律按 12px。
+const SYMBOL_WIDTHS = new Map([[0x00a5, 65], [0x00b7, 26], [0x2013, 65], [0x2014, 130], [0x2026, 98]]);
+
+// 估算一段文字在底栏里的显示宽度（12px 界面文字下的像素）。只会高估、不会低估。
+export function textWidth(text) {
+  let total = 0;
+  for (const char of String(text)) {
+    const code = char.codePointAt(0);
+    total += code < 128 ? ASCII_WIDTHS[code - 32] : SYMBOL_WIDTHS.get(code) ?? 121;
+  }
+  return Math.round(total) / 10;
+}
+
+const rateLabel = (rate) => (!Number.isFinite(rate) ? DASH : rate < 10 ? rate.toFixed(1) : rate < 1000 ? String(Math.round(rate)) : compact(rate));
+const wholePercent = (ratio) => (Number.isFinite(ratio) ? String(Math.round(Math.min(ratio, 1) * 100)) : DASH);
+const compactWhole = (value) => compactWholeNumbers.format(value).replace("K", "k");
+
+// 依次尝试由宽到窄的候选，取第一个放得下的；全放不下就把第一个截到宿主的 40 字符上限。
+function fitStatus(candidates) {
+  const fits = (text) => textWidth(text) <= STATUS_PX && text.length <= STATUS_MAX;
+  return candidates.find(fits) ?? `${candidates[0].slice(0, STATUS_MAX - 1)}…`;
+}
+
+// 会话胶囊：轮数、步数（没有就不显示）、速率。
+export function sessionStatusText({ turns, steps, rate }, copy) {
+  return fitStatus(copy.sessionCandidates({
+    turns: turns == null ? DASH : formatTurns(turns),
+    steps: Number.isFinite(steps) && steps > 0 ? String(steps) : null,
+    rate: rateLabel(rate),
+  }));
+}
+
+// Token 胶囊：会话总 token（输入 + 输出）与缓存命中率；没有已完成请求时显示占位。
+export function tokenStatusText({ totalTokens, cacheHitRate }, copy) {
+  if (totalTokens == null) return copy.noTokens;
+  return fitStatus(copy.tokenCandidates({ total: compact(totalTokens), shortTotal: compactWhole(totalTokens), hit: wholePercent(cacheHitRate) }));
+}
+
 // 备注与 stale 图例是可以让出的装饰：放不下时先去备注、再去图例（数值上的 * 保留）。
 function quotaRow(view, copy, { note = true, legend = true } = {}) {
   const { lang } = copy;
@@ -62,6 +114,16 @@ const hitRate = (value) => `${formatPercent(value)}%`;
 const chinese = {
   lang: "zh",
   turnsItem: (turns) => `轮${turns}`,
+  sessionCandidates: ({ turns, steps, rate }) => [
+    `${turns} 轮${steps ? ` ${steps} 步` : ""} · ${rate} tok/s`,
+    ...(steps ? [`${turns}轮${steps}步 · ${rate}tok/s`] : []),
+    `${turns} 轮 · ${rate} tok/s`,
+    `${rate} tok/s`,
+  ],
+  tokenCandidates: ({ total, shortTotal, hit }) => [
+    `${total} tok · 命中率 ${hit}%`, `${total} tok · 命中 ${hit}%`, `${shortTotal} tok · 命中 ${hit}%`, `${total} tok`,
+  ],
+  noTokens: "— tok · 命中率 —%",
   ttftItem: (ttft) => `首字${ttft}`,
   noQuota: "额度 —",
   staleLegend: "*为缓存值",
@@ -80,6 +142,17 @@ const chinese = {
 const english = {
   lang: "en",
   turnsItem: (turns) => `${turns} ${turns === "1" ? "turn" : "turns"}`,
+  sessionCandidates: ({ turns, steps, rate }) => {
+    const word = turns === "1" ? "turn" : "turns";
+    return [
+      `${turns} ${word}${steps ? ` ${steps} steps` : ""} · ${rate} tok/s`,
+      ...(steps ? [`${turns} ${word} ${steps} steps · ${rate}tok/s`] : []),
+      `${turns} ${word} · ${rate} tok/s`,
+      `${rate} tok/s`,
+    ];
+  },
+  tokenCandidates: ({ total, hit }) => [`${total} tok · ${hit}% hit`, `${total} tok`],
+  noTokens: "— tok · —% hit",
   ttftItem: (ttft) => `TTFT ${ttft}`,
   noQuota: "Quota —",
   staleLegend: "*cached",

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  STATUS_MAX, TOOLTIP_MAX, pickCopy, compact, formatRate, formatDuration, formatPercent, sparkBars, statusText, tooltipText,
+  STATUS_MAX, STATUS_PX, TOOLTIP_MAX, pickCopy, compact, formatRate, formatDuration, formatPercent, sparkBars, statusText, tooltipText,
+  textWidth, sessionStatusText, tokenStatusText,
 } from "../plugins/zcode-usage-hub/scripts/format.mjs";
 
 const zh = pickCopy("zh-CN");
@@ -195,5 +196,46 @@ test("tooltip never exceeds 200 characters, even with extreme values", () => {
     assert.ok(text.endsWith(`\n\n${copy.open}`));
     // 极端值放不下时整行让位（先去额度备注，再依次去掉输出行、耗时行），行数才会少于 7。
     assert.ok(text.split("\n").length >= 5, `${copy.lang}: ${text}`);
+  }
+});
+
+test("textWidth stays within 3% below and 5% above measured DirectWrite widths", () => {
+  // 实测值来自 reports/width-table.md（Segoe UI / Microsoft YaHei UI，12px）
+  const samples = [["1 轮 67 步 · 130 tok/s", 112.0], ["1轮67步 · 130tok/s", 98.8], ["6.4M tok · 缓存命中 99%", 129.9],
+    ["6.4M tok · 命中率 99%", 117.9], ["轮3 · 64.2tok/s · 首字2.7s · ¥0.61", 167.9], ["138.2 tok/s", 58.6],
+    ["1 turn 67 steps · 130 tok/s", 137.4], ["6.4M tok · 99% cached", 119.2], ["— tok · 命中率 —%", 102.6]];
+  for (const [text, measured] of samples) {
+    assert.ok(textWidth(text) >= measured * 0.97 && textWidth(text) <= measured * 1.05, `${text}: ${textWidth(text)} vs ${measured}`);
+  }
+});
+
+test("the session chip shows turns, steps and a rounded rate within the width budget", () => {
+  assert.equal(sessionStatusText({ turns: 1, steps: 67, rate: 130.4 }, zh), "1 轮 67 步 · 130 tok/s");
+  assert.equal(sessionStatusText({ turns: 1, steps: 67, rate: 130.4 }, en), "1 turn · 130 tok/s");
+  assert.equal(sessionStatusText({ turns: 3, steps: 0, rate: 64.2 }, zh), "3 轮 · 64 tok/s");
+  assert.equal(sessionStatusText({ turns: 3, steps: 0, rate: 64.2 }, en), "3 turns · 64 tok/s");
+  assert.equal(sessionStatusText({ turns: 999, steps: 9999, rate: 999 }, zh), "999 轮 · 999 tok/s");
+  assert.equal(sessionStatusText({ turns: 12, steps: 345, rate: 8.46 }, zh), "12轮345步 · 8.5tok/s");
+  assert.equal(sessionStatusText({ turns: 3, steps: 0, rate: 1120 }, zh), "3 轮 · 1.1k tok/s");
+  assert.equal(sessionStatusText({ turns: null, steps: null, rate: null }, zh), "— 轮 · — tok/s");
+});
+
+test("the token chip shows total tokens and the cache hit rate, shortening only when needed", () => {
+  assert.equal(tokenStatusText({ totalTokens: 6_400_000, cacheHitRate: 0.99 }, zh), "6.4M tok · 命中率 99%");
+  assert.equal(tokenStatusText({ totalTokens: 6_400_000, cacheHitRate: 0.99 }, en), "6.4M tok · 99% hit");
+  assert.equal(tokenStatusText({ totalTokens: 22_545_900, cacheHitRate: 0.956 }, zh), "22.5M tok · 命中 96%");
+  assert.equal(tokenStatusText({ totalTokens: 999_900_000, cacheHitRate: 1 }, zh), "1B tok · 命中 100%");
+  assert.equal(tokenStatusText({ totalTokens: null, cacheHitRate: null }, zh), "— tok · 命中率 —%");
+});
+
+test("no input makes a chip exceed the width budget or the host's 40 characters", () => {
+  const inputs = [0, 1, 9, 10, 99, 100, 999, 1000, 9999, 123456, 999_900_000];
+  for (const copy of [zh, en]) for (const turns of inputs) for (const steps of inputs) for (const rate of [...inputs, 4.99, 9.95, null]) {
+    const text = sessionStatusText({ turns, steps, rate }, copy);
+    assert.ok(textWidth(text) <= STATUS_PX && text.length <= STATUS_MAX, `${copy.lang}: ${text}`);
+  }
+  for (const copy of [zh, en]) for (const total of [...inputs, null]) for (const hit of [0, 0.004, 0.995, 1, null]) {
+    const text = tokenStatusText({ totalTokens: total, cacheHitRate: hit }, copy);
+    assert.ok(textWidth(text) <= STATUS_PX && text.length <= STATUS_MAX, `${copy.lang}: ${text}`);
   }
 });
