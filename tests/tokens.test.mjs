@@ -190,6 +190,20 @@ test("a setting of includeSubagents without subagent data behaves like off", asy
   const payload = await h.views.get("token-dashboard").tools.snapshot.run({}, { view: { sessionId: "sess-a" } });
   assert.equal(payload.snapshot.subagents, null);
   assert.equal(payload.snapshot.session.totalTokens, 1_100_000);
+  // 面板只凭这个标志决定合计标签写不写「含子代理」：它必须是「这份快照确实并入了」，不能是开关原值
+  assert.equal(payload.includeSubagents, false);
+});
+
+test("a session without a finished request of its own still lists its subagents", async (t) => {
+  const fx = createUsageDb();
+  fx.addSession("sess-a", "/w", 0, { taskType: "interactive" });
+  fx.addSession("sub-1", "/w", 0, { parentId: "sess-a", taskType: "subagent_child" });
+  fx.addRequest("sub-1", "t1", segment({ querySource: "subagent", input: 7_000_000, cacheRead: 6_000_000, output: 500_000 }));
+  const h = await setup(t, { fx, settings: { values: { includeSubagents: true } } });
+  // 主对话还没有已完成的请求：胶囊仍是占位，卡片照常列出子代理
+  assert.equal(h.last("sess-a").text, "— tok · 命中率 —%");
+  assert.match(h.last("sess-a").tooltip, /会话合计 — tok\n子代理 1 个 · 7\.5M tok\n\n点击打开/);
+  assertLimits(h);
 });
 
 test("a failing settings read is reported once and leaves subagents separate", async (t) => {
