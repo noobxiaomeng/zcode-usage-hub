@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   STATUS_MAX, STATUS_PX, TOOLTIP_MAX, pickCopy, compact, formatRate, formatDuration, formatPercent, sparkBars,
-  textWidth, sessionStatusText, tokenStatusText, sessionTooltipText, tokenTooltipText,
+  textWidth, sessionStatusText, tokenStatusText, sessionTooltipText, tokenTooltipText, sessionScope,
 } from "../plugins/zcode-usage-hub/scripts/format.mjs";
 
 const zh = pickCopy("zh-CN");
@@ -218,6 +218,7 @@ test("the token card falls back to dashes and always fits", () => {
   const huge = {
     turn: { inputTokens: 123_456_789, outputTokens: 98_765_432, cacheReadTokens: 123_456_789, cacheHitRate: 0.9999 },
     session: { inputTokens: 987_654_321_987, outputTokens: 987_654_321, cacheReadTokens: 987_654_321_987, cacheHitRate: 0.9999, totalTokens: 987_654_321_987 },
+    subagents: { sessions: 999, totalTokens: 1e15 }, merged: true,
   };
   for (const copy of [zh, en]) {
     const text = tokenTooltipText(huge, copy);
@@ -225,4 +226,39 @@ test("the token card falls back to dashes and always fits", () => {
     assert.match(text, /^(Turn|本轮) /);
   }
   assert.ok(tokenTooltipText(huge, en).endsWith("\n\nOpen token dashboard →"));
+});
+
+const scopeSnapshot = {
+  session: { requests: 10, inputTokens: 1000, outputTokens: 100, reasoningTokens: 40, cacheReadTokens: 900, cacheHitRate: 0.9, totalTokens: 1100 },
+  subagents: { sessions: 2, requests: 3, inputTokens: 6000, outputTokens: 360, reasoningTokens: 10, cacheReadTokens: 4000, cacheHitRate: 2 / 3, totalTokens: 6360 },
+};
+
+test("sessionScope merges subagent tokens only when asked", () => {
+  assert.deepEqual(sessionScope(scopeSnapshot), { session: scopeSnapshot.session, subagents: scopeSnapshot.subagents, merged: false });
+  const merged = sessionScope(scopeSnapshot, { includeSubagents: true });
+  assert.equal(merged.merged, true);
+  // 只并入 token；步数仍是主对话请求数
+  assert.deepEqual(merged.session, { requests: 10, inputTokens: 7000, outputTokens: 460, reasoningTokens: 50, cacheReadTokens: 4900, cacheHitRate: 0.7, totalTokens: 7460 });
+  // 子代理用量不可用（旧版库）时视同关闭
+  assert.deepEqual(sessionScope({ ...scopeSnapshot, subagents: null }, { includeSubagents: true }), { session: scopeSnapshot.session, subagents: null, merged: false });
+  assert.deepEqual(sessionScope(null, { includeSubagents: true }), { session: null, subagents: null, merged: false });
+});
+
+test("the token card lists subagents once they exist, in both languages", () => {
+  const view = { turn: null, session: { inputTokens: 1000, outputTokens: 100, cacheReadTokens: 900, cacheHitRate: 0.9, totalTokens: 1100 },
+    subagents: { sessions: 2, totalTokens: 6360 }, merged: false };
+  const card = tokenTooltipText(view, zh);
+  assert.equal(card.split("\n").slice(2).join("\n"), "会话合计 1.1k tok\n子代理 2 个 · 6.4k tok\n\n点击打开 Token 面板 →");
+  assert.equal(tokenTooltipText(view, en).split("\n")[3], "Subagents 2 · 6.4k tok");
+  // 没有子代理、或数据不可用时不占行
+  for (const subagents of [{ sessions: 0, totalTokens: 0 }, null, undefined]) {
+    assert.equal(tokenTooltipText({ ...view, subagents }, zh).split("\n").length, 5);
+  }
+  // 并入时合计行写明口径
+  const scoped = sessionScope(scopeSnapshot, { includeSubagents: true });
+  const mergedView = { turn: null, ...scoped };
+  assert.equal(tokenTooltipText(mergedView, zh).split("\n").slice(2, 4).join("\n"), "会话合计（含子代理） 7.5k tok\n子代理 2 个 · 6.4k tok");
+  assert.equal(tokenTooltipText(mergedView, en).split("\n").slice(2, 4).join("\n"), "Session total (incl. subagents) 7.5k tok\nSubagents 2 · 6.4k tok");
+  // 胶囊文字按同一口径取数
+  assert.equal(tokenStatusText({ totalTokens: scoped.session.totalTokens, cacheHitRate: scoped.session.cacheHitRate }, zh), "7.5k tok · 命中 70%");
 });
