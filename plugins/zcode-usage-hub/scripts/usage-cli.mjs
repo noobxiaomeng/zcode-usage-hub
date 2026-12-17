@@ -87,15 +87,14 @@ export function buildReport({ sessionId = null, snapshot = null, quotas = [], no
     lines.push(`- 模型：${provider?.modelId ?? "—"}（${provider?.providerId ?? "—"}）`);
     lines.push(`- 对话轮数：${turns.total}（已结束 ${turns.finished} · 进行中 ${turns.pending}）`);
     if (turn) {
-      const cacheHit = turn.inputTokens > 0 ? turn.cacheReadTokens / turn.inputTokens : null;
       lines.push(`- 生成速率：${formatRate(turn.tps)} tok/s（本轮 ${turn.segments} 段 · 峰值 ${formatRate(turn.peakTps)} · 均速 ${formatRate(turn.avgTps)}）`);
       lines.push(`- 首字延迟 TTFT：${formatDuration(turn.ttftMs)} · 本轮耗时 ${formatDuration(turn.elapsedMs)}${turn.status === "running" ? "（进行中）" : ""}`);
-      lines.push(`- 本轮 token：输出 ${compact(turn.outputTokens)} · 思考 ${compact(turn.reasoningTokens)} · 缓存命中 ${formatPercent(cacheHit)}%`);
+      lines.push(`- 本轮 token：输入 ${compact(turn.inputTokens)} · 输出 ${compact(turn.outputTokens)} · 思考 ${compact(turn.reasoningTokens)} · 缓存命中 ${compact(turn.cacheReadTokens)}（${formatPercent(turn.cacheHitRate)}%）`);
     } else {
       lines.push("- 生成速率：— tok/s（本轮尚无已完成的请求）");
       lines.push("- 首字延迟 TTFT：—");
     }
-    lines.push(`- 会话累计：请求 ${session.requests} · 输入 ${compact(session.inputTokens)} · 输出 ${compact(session.outputTokens)} · 思考 ${compact(session.reasoningTokens)} · 缓存命中 ${formatPercent(session.cacheHitRate)}%`);
+    lines.push(`- 会话累计：请求 ${session.requests} · 输入 ${compact(session.inputTokens)} · 输出 ${compact(session.outputTokens)} · 思考 ${compact(session.reasoningTokens)} · 缓存命中 ${compact(session.cacheReadTokens)}（${formatPercent(session.cacheHitRate)}%） · 合计 ${compact(session.totalTokens)} tok`);
     lines.push(`- 近期走势：${sparkBars(trend) || "—"}`);
   }
   lines.push("额度：");

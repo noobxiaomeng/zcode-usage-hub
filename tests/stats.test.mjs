@@ -32,7 +32,7 @@ test("a brand-new session reports zero turns and empty stats", (t) => {
   const snapshot = getSessionSnapshot(fx.db, "sess-new");
   assert.deepEqual(snapshot.turns, { total: 0, finished: 0, pending: 0 });
   assert.equal(snapshot.turn, null);
-  assert.deepEqual(snapshot.session, { requests: 0, inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheReadTokens: 0, cacheHitRate: null });
+  assert.deepEqual(snapshot.session, { requests: 0, inputTokens: 0, outputTokens: 0, reasoningTokens: 0, cacheReadTokens: 0, cacheHitRate: null, totalTokens: 0 });
   assert.deepEqual(snapshot.trend, []);
   assert.equal(snapshot.provider, null);
 });
@@ -68,6 +68,7 @@ test("the current turn aggregates its main_turn segments only", (t) => {
   assert.equal(turn.reasoningTokens, 20);
   assert.equal(turn.inputTokens, 1000);
   assert.equal(turn.cacheReadTokens, 900);
+  assert.equal(turn.cacheHitRate, 0.9);
   // 库内兜底的 provider 取最新一条 main_turn 请求，不看 compact / 标题请求。
   assert.deepEqual(provider, { providerId: "p2", modelId: "m2" });
 });
@@ -84,14 +85,18 @@ test("rateFor falls back to duration minus TTFT when first_token_at is missing",
   assert.deepEqual(rateFor({ first_token_at: null, completed_at: 1000, duration_ms: 1000, time_to_first_token_ms: 200, output_tokens: 160 }), { genMs: 800, tps: 200 });
 });
 
-test("a turn absent from turn_usage is running and elapsed runs to now", (t) => {
+test("a turn absent from turn_usage is running and its elapsed time runs to now", (t) => {
   const fx = fixture(t);
   const now = 1_000_000;
-  fx.addRequest("sess-a", "t2", segment({ startedAt: now - 4000, firstTokenAt: now - 3900, completedAt: null, durationMs: null }));
+  // 两段都已完成、下一段还没落库：这一轮仍在进行，耗时要从「现在」算，而不是停在最后一段结束的时刻
+  fx.addRequest("sess-a", "t2", segment({ startedAt: now - 10_000, firstTokenAt: now - 9900, completedAt: now - 9000, durationMs: 1000, input: 0, cacheRead: 0 }));
+  fx.addRequest("sess-a", "t2", segment({ startedAt: now - 5000, firstTokenAt: now - 4900, completedAt: now - 4000, durationMs: 1000, input: 0, cacheRead: 0 }));
   const { turn, turns } = getSessionSnapshot(fx.db, "sess-a", { now });
   assert.equal(turn.status, "running");
-  assert.equal(turn.segments, 1);
-  assert.equal(turn.elapsedMs, 4000);
+  assert.equal(turn.segments, 2);
+  assert.equal(turn.elapsedMs, 10_000);
+  // 没有输入 token 时命中率无从计算
+  assert.equal(turn.cacheHitRate, null);
   assert.deepEqual(turns, { total: 0, finished: 0, pending: 0 });
 });
 
@@ -103,7 +108,7 @@ test("session totals cover completed main_turn requests and cache hit rate", (t)
   fx.addRequest(s, "t1", segment({ status: "cancelled", input: 9999, output: 9999 }));
   fx.addRequest(s, "t1", segment({ querySource: "compact", input: 9999 }));
   const { session } = getSessionSnapshot(fx.db, s);
-  assert.deepEqual(session, { requests: 2, inputTokens: 1500, outputTokens: 30, reasoningTokens: 5, cacheReadTokens: 900, cacheHitRate: 0.6 });
+  assert.deepEqual(session, { requests: 2, inputTokens: 1500, outputTokens: 30, reasoningTokens: 5, cacheReadTokens: 900, cacheHitRate: 0.6, totalTokens: 1530 });
   const empty = getSessionSnapshot(fx.db, "sess-b").session;
   assert.equal(empty.cacheHitRate, null);
 });

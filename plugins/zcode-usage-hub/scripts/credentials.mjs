@@ -1,13 +1,9 @@
-// 读取 ZCode 的 provider 规则并归类到额度源。密钥只在内存里用，对外一律掩码；enc: 开头的加密凭据不可用。
+// 读取 ZCode 的 provider 规则并归类到额度源。密钥只在内存里用，对外一律不输出；enc: 开头的加密凭据不可用。
 import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 const PROVIDER_CONFIG = path.join(".zcode", "v2", "provider_config.json");
-
-export function maskKey(key) {
-  return typeof key === "string" && key ? `…${key.slice(-4)}` : "";
-}
 
 // 设置过数据目录时，provider 配置跟着 dataBaseDir 搬过去（见 ~/.zcode/v2/setting.json）。
 function dataBaseDir(home) {

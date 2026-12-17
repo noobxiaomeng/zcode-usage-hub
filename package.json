@@ -1,8 +1,8 @@
 {
   "name": "zcode-usage-hub",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Shows turn count, tok/s, TTFT and remaining quota at the bottom of the ZCode Desktop composer.",
+  "description": "Shows turn count, tok/s, TTFT, token totals with cache hit rate and remaining quota at the bottom of the ZCode Desktop composer.",
   "license": "MIT",
   "engines": {
     "node": ">=22.13"

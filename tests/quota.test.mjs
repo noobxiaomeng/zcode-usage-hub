@@ -23,8 +23,8 @@ function harness() {
     save: (record) => { cache.clear(); for (const [id, result] of Object.entries(record)) cache.set(id, result); },
   };
   const fetch = async (url, init) => {
-    const id = Object.keys(URLS).find((candidate) => url === URLS[candidate]);
-    calls.push({ id, init });
+    const id = Object.keys(URLS).find((candidate) => new URL(URLS[candidate]).pathname === new URL(url).pathname);
+    calls.push({ id, url, init });
     const respond = responses.get(id);
     if (!respond) throw new Error(`unexpected request for ${id}`);
     return respond();
@@ -155,4 +155,18 @@ test("the persisted cache holds results only and seeds a restarted service", asy
   assert.equal(result.stale, true);
   assert.equal(result.display.zh, "¥0.61");
   assert.deepEqual(restarted.withKeys(), ["deepseek", "opencode-go"]);
+});
+
+test("the account behind the current provider picks the regional endpoint", async () => {
+  const h = harness();
+  h.service.configure({
+    values: { bigmodelApiKey: "manual-glm" },
+    rules: new Map([["account:zai-cn-plan", { providerId: "account:zai-cn-plan", templateId: null, providerName: null, apiKey: null, baseUrl: null }]]),
+  });
+  h.respond("glm-plan", json(glmFlat));
+  const [international] = await h.service.refresh(["glm-plan"], { providerId: "account:zai-cn-plan" });
+  assert.equal(international.display.zh, "5h余90%");
+  assert.equal(h.calls[0].url, "https://api.z.ai/api/monitor/usage/quota/limit");
+  await h.service.refresh(["glm-plan"], { providerId: "account:bigmodel-individual-coding-plan" });
+  assert.equal(h.calls.length, 1);
 });

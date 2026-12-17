@@ -17,10 +17,11 @@ export function formatRate(tokensPerSecond) {
 export function formatDuration(ms) {
   if (!Number.isFinite(ms) || ms < 0) return DASH;
   if (ms < 10_000) return `${(ms / 1000).toFixed(1)}s`;
-  if (ms < 60_000) return `${Math.round(ms / 1000)}s`;
-  const minutes = Math.floor(ms / 60_000);
-  if (minutes < 60) return `${minutes}m${String(Math.round((ms % 60_000) / 1000)).padStart(2, "0")}s`;
-  return `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, "0")}m`;
+  // 先把秒四舍五入再拆分，59.5 秒才不会显示成 1m60s
+  const seconds = Math.round(ms / 1000);
+  if (ms < 60_000) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}s`;
+  return `${Math.floor(seconds / 3600)}h${String(Math.floor((seconds % 3600) / 60)).padStart(2, "0")}m`;
 }
 
 export function formatPercent(ratio) {
@@ -43,14 +44,20 @@ export function sparkBars(values) {
 // 轮数十万以内显示精确值，超出才紧凑化。
 const formatTurns = (turns) => (turns < 100_000 ? String(turns) : compact(turns));
 
-function quotaRow(view, copy) {
+// 备注与 stale 图例是可以让出的装饰：放不下时先去备注、再去图例（数值上的 * 保留）。
+function quotaRow(view, copy, { note = true, legend = true } = {}) {
   const { lang } = copy;
   const shown = (view.quotas ?? []).filter((quota) => quota?.ok && quota.display?.[lang]);
-  if (!shown.length) return view.quotaNote ?? copy.noQuota;
+  const remark = note && view.quotaNote ? view.quotaNote : null;
+  if (!shown.length) return remark ?? copy.noQuota;
   const text = shown.map((quota) => `${quota.label ? `${quota.label} ` : ""}${quota.display[lang]}${quota.stale ? "*" : ""}`).join(" · ");
-  const legend = shown.some((quota) => quota.stale) ? ` · ${copy.staleLegend}` : "";
-  return text + legend + (view.quotaNote ? ` · ${view.quotaNote}` : "");
+  const key = legend && shown.some((quota) => quota.stale) ? ` · ${copy.staleLegend}` : "";
+  return text + key + (remark ? ` · ${remark}` : "");
 }
+
+// 缓存命中：命中（缓存读取）token 数占输入 token 的比例。
+const count = (value) => (Number.isFinite(value) ? compact(value) : DASH);
+const hitRate = (value) => `${formatPercent(value)}%`;
 
 const chinese = {
   lang: "zh",
@@ -63,12 +70,13 @@ const chinese = {
     `轮次 ${view.turns} · 本轮 ${view.segments} 段${view.streaming ? " · 生成中" : ""}`,
     `速率 ${formatRate(view.rate)} tok/s · 峰值 ${formatRate(view.peakTps)} · 均速 ${formatRate(view.avgTps)}`,
     `首字 ${formatDuration(view.ttftMs)} · 本轮耗时 ${formatDuration(view.elapsedMs)}`,
-    `输出 ${compact(view.outputTokens)} tok · 思考 ${compact(view.reasoningTokens)} tok · 缓存命中 ${formatPercent(view.cacheHitRate)}%`,
+    `本轮 输入 ${count(view.inputTokens)} · 输出 ${count(view.outputTokens)} · 缓存命中 ${count(view.cacheReadTokens)}（${hitRate(view.cacheHitRate)}）`,
+    `会话 输入 ${count(view.session?.inputTokens)} · 输出 ${count(view.session?.outputTokens)} · 缓存命中 ${count(view.session?.cacheReadTokens)}（${hitRate(view.session?.cacheHitRate)}）`,
     quotaRow(view, chinese),
   ],
 };
 
-// 英文更长：布局里静态去掉 Reasoning 与 Avg 两个子项，行数与中文一致。
+// 英文更长：布局里静态去掉 Reasoning、Avg 与会话 token 行（面板里看），行数与中文一样固定。
 const english = {
   lang: "en",
   turnsItem: (turns) => `${turns} ${turns === "1" ? "turn" : "turns"}`,
@@ -80,7 +88,7 @@ const english = {
     `Turns ${view.turns} · this turn ${view.segments} seg${view.streaming ? " · generating" : ""}`,
     `Rate ${formatRate(view.rate)} tok/s · peak ${formatRate(view.peakTps)}`,
     `TTFT ${formatDuration(view.ttftMs)} · turn time ${formatDuration(view.elapsedMs)}`,
-    `Output ${compact(view.outputTokens)} tok · cache ${formatPercent(view.cacheHitRate)}%`,
+    `Turn in ${count(view.inputTokens)} · out ${count(view.outputTokens)} · cached ${count(view.cacheReadTokens)} (${hitRate(view.cacheHitRate)})`,
     quotaRow(view, english),
   ],
 };
@@ -105,22 +113,22 @@ export function statusText({ turns, rate, ttftMs, quota }, copy) {
   return text.length > STATUS_MAX ? `${text.slice(0, STATUS_MAX - 1)}…` : text;
 }
 
-// 卡片：五条数据行 + 空行 + 引导行。常规数值全量显示；极端值放不下时先去额度备注，
-// 再依次让出输出行、耗时行、速率行（同一语言下常规数值不触发，行数稳定，不会在悬停时长高）。
+// 卡片：数据行 + 空行 + 引导行。常规数值全量显示；放不下时先去额度备注、再去 stale 图例，
+// 然后自下而上让出数据行（额度行始终保留）。同一语言下常规数值不触发，行数稳定，不会在悬停时长高。
 export function tooltipText(view, copy) {
   const rows = copy.rows(view);
-  const bareQuota = quotaRow({ ...view, quotaNote: null }, copy);
-  const candidates = [
-    rows,
-    [...rows.slice(0, 4), bareQuota],
-    [rows[0], rows[1], rows[2], bareQuota],
-    [rows[0], rows[1], bareQuota],
-    [rows[0], bareQuota],
-    [rows[0]],
-  ];
-  for (const lines of candidates) {
-    const text = [...lines, "", copy.open].join("\n");
-    if (text.length <= TOOLTIP_MAX) return text;
-  }
-  return [rows[0].slice(0, TOOLTIP_MAX - copy.open.length - 2), "", copy.open].join("\n");
+  const head = rows.slice(0, -1);
+  const quota = (options) => quotaRow(view, copy, options);
+  const layouts = (lines) => {
+    const body = lines.slice(0, -1);
+    const bare = quota({ note: false, legend: false });
+    const ladder = [lines, [...body, quota({ note: false })]];
+    for (let kept = body.length; kept >= 0; kept--) ladder.push([...body.slice(0, kept), bare]);
+    return ladder;
+  };
+  const fits = (lines) => [...lines, "", copy.open].join("\n").length <= TOOLTIP_MAX;
+  // 容量按「生成中」这个最长的标题来判断：悬停期间开始生成时行数不变，卡片才不会闪。
+  const index = layouts(copy.rows({ ...view, streaming: true })).findIndex(fits);
+  const chosen = index < 0 ? [rows[0].slice(0, TOOLTIP_MAX - copy.open.length - 2)] : layouts(rows)[index];
+  return [...chosen, "", copy.open].join("\n");
 }

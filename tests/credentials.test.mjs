@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
-  maskKey, loadProviderRules, candidateProviderConfigPaths, findProviderConfig, classifyProvider,
+  loadProviderRules, candidateProviderConfigPaths, findProviderConfig, classifyProvider,
 } from "../plugins/zcode-usage-hub/scripts/credentials.mjs";
 
 const PLAIN_KEY = "sk-plain-1234567890abcdef";
@@ -90,10 +90,4 @@ test("classifyProvider still matches account providers without any provider rule
   assert.equal(classifyProvider("account:bigmodel-start-plan", new Map(), stubs).provider.id, "glm-plan");
   assert.equal(classifyProvider("account:bigmodel-start-plan", new Map(), stubs).rule, null);
   assert.equal(classifyProvider("deepseek", new Map(), stubs), null);
-});
-
-test("maskKey keeps only the last four characters", () => {
-  assert.equal(maskKey(undefined), "");
-  assert.equal(maskKey(""), "");
-  assert.equal(maskKey("sk-abcdef1234"), "…1234");
 });

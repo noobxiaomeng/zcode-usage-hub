@@ -7,7 +7,9 @@ export const hostOf = (url) => {
   }
 };
 
+// 缺失字段不是 0：null、空串、布尔、对象一律视为「没有数字」，免得把缺字段伪造成 ¥0.00 / 余0%。
 export const number = (value) => {
+  if (value == null || typeof value === "boolean" || typeof value === "object" || String(value).trim() === "") return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
 };

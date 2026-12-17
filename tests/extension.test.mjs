@@ -30,9 +30,11 @@ async function setup(t, { version = "4.2.1", locale = "zh-CN", visible = ["sess-
   mkdirSync(join(dataRoot, ".zcode", "v2"), { recursive: true });
   writeFileSync(join(dataRoot, ".zcode", "v2", "provider_config.json"), JSON.stringify(providerConfig));
 
-  const previous = { resourcesPath: process.resourcesPath, db: process.env.ZCODE_USAGE_DB, fetch: globalThis.fetch };
+  const previous = { resourcesPath: process.resourcesPath, db: process.env.ZCODE_USAGE_DB, fetch: globalThis.fetch, interval: globalThis.setInterval };
+  const intervals = [];
   Object.defineProperty(process, "resourcesPath", { value: root, configurable: true });
   process.env.ZCODE_USAGE_DB = fx ? fx.path : join(root, "missing", "db.sqlite");
+  globalThis.setInterval = (fn, ms) => { intervals.push({ fn, ms }); return { unref() {} }; };
   const calls = [];
   globalThis.fetch = async (url, init) => {
     calls.push({ url, init });
@@ -44,6 +46,7 @@ async function setup(t, { version = "4.2.1", locale = "zh-CN", visible = ["sess-
     if (previous.db == null) delete process.env.ZCODE_USAGE_DB;
     else process.env.ZCODE_USAGE_DB = previous.db;
     globalThis.fetch = previous.fetch;
+    globalThis.setInterval = previous.interval;
     rmSync(root, { recursive: true, force: true });
     fx?.close();
   });
@@ -85,7 +88,7 @@ async function setup(t, { version = "4.2.1", locale = "zh-CN", visible = ["sess-
   await activate(ctx);
   const last = (key) => updates.get(key)?.at(-1);
   return {
-    ctx, updates, warnings, commands, views, opened, settingsUpdates, contexts, handlers, values, calls, last,
+    ctx, updates, warnings, commands, views, opened, settingsUpdates, contexts, handlers, values, calls, intervals, last,
     generate: (sessionId, phase, rate, extra = {}) => handlers.generate({
       sessionId, workspace: "ws", requestId: extra.requestId ?? "req-1", model: extra.model ?? { providerId: "deepseek", modelId: "deepseek-chat" },
       phase, outputTokensPerSecond: rate, ...extra,
@@ -133,7 +136,8 @@ test("activation writes an app placeholder and restores each visible session fro
   // sess-a：1 轮已结束；速率取库内最近有效段；当前 provider 来自 context（未设置时退库内记录）
   assert.equal(h.last("sess-a").text, "轮1 · 50.0tok/s · 首字0.8s · ¥0.61");
   assert.match(h.last("sess-a").tooltip, /^轮次 1 · 本轮 2 段\n/);
-  assert.match(h.last("sess-a").tooltip, /缓存命中 90%/);
+  // 卡片同时给出本轮与会话的 输入 / 输出 / 缓存命中 token 数和命中率
+  assert.match(h.last("sess-a").tooltip, /\n本轮 输入 2k · 输出 150 · 缓存命中 1\.8k（90%）\n会话 输入 2k · 输出 150 · 缓存命中 1\.8k（90%）\n/);
   // sess-b 没有任何请求、context 也没有 provider：不知道当前 provider，就不显示额度项。
   assert.equal(h.last("sess-b").text, "轮2 · —tok/s · 首字—");
   assert.equal(h.calls[0].url, "https://api.deepseek.com/user/balance");
@@ -194,6 +198,15 @@ test("sessions keep their own numbers when the workbench changes", async (t) => 
   await h.generate("sess-b", "streaming", 112.6);
   assert.equal(h.last("sess-a").text, a);
   assert.match(h.last("sess-b").text, /112\.6tok\/s/);
+});
+
+test("sessions that leave the workbench are no longer refreshed by the timer", async (t) => {
+  const h = await setup(t, { fx: seededDb(), visible: ["sess-a", "sess-b"] });
+  await h.switchTo(["sess-b"]);
+  for (const patches of h.updates.values()) patches.length = 0;
+  await h.intervals.at(-1).fn();
+  assert.equal(h.updates.get("sess-a").length, 0);
+  assert.ok(h.updates.get("sess-b").length >= 1);
 });
 
 test("a locale change redraws every session", async (t) => {

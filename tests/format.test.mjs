@@ -37,6 +37,45 @@ test("formatDuration scales from tenths of a second to hours", () => {
   assert.equal(formatDuration(3_720_000), "1h02m");
 });
 
+test("formatDuration carries rounded seconds into minutes and hours", () => {
+  assert.equal(formatDuration(119_500), "2m00s");
+  assert.equal(formatDuration(3_599_500), "1h00m");
+});
+
+test("the English card keeps its row count when generation starts", () => {
+  // 流式标题比静止长 13 个字符：容量按最长的那个算，悬停期间开始生成时行数才不变
+  const edge = {
+    ...view, turns: 12345, segments: 9999, ttftMs: 3_599_000, elapsedMs: 3_599_000, rate: 999.9, peakTps: 999.9,
+    quotas: [{ ok: true, label: "GLM Coding Plan", display: { zh: "5h余90%", en: "5h 90% left" }, stale: true }],
+  };
+  for (const sample of [view, edge]) {
+    const idle = tooltipText({ ...sample, streaming: false }, en);
+    const busy = tooltipText({ ...sample, streaming: true }, en);
+    assert.ok(idle.length <= TOOLTIP_MAX, idle);
+    assert.equal(busy.split("\n").length, idle.split("\n").length, idle);
+  }
+  // 常规数值五行齐全；极端数值静止时本放得下全量，但要让出生成中的标题，两种状态同样让出本轮 token 行
+  assert.equal(tooltipText({ ...view, streaming: false }, en).split("\n").length, 7);
+  assert.equal(tooltipText({ ...edge, streaming: false }, en).split("\n").length, 6);
+});
+
+test("tooltip gives up the quota note and the stale legend before any data row", () => {
+  // 只差图例那几个字符：五行全留，去掉 *cached 图例（数值上的 * 保留）
+  const tight = {
+    ...view, turns: 12345, segments: 9999, streaming: true, rate: 999.9, peakTps: 999.9, ttftMs: 3_599_000, elapsedMs: 3_599_000,
+    quotas: [{ ok: true, label: "GLM", display: { zh: "5h余90%", en: "5h 90% left" }, stale: true }],
+  };
+  assert.equal(tooltipText(tight, en), [
+    "Turns 12345 · this turn 9999 seg · generating",
+    "Rate 999.9 tok/s · peak 999.9",
+    "TTFT 59m59s · turn time 59m59s",
+    "Turn in 7.8k · out 3.9k · cached 7k (90.2%)",
+    "GLM 5h 90% left*",
+    "",
+    "Open usage dashboard →",
+  ].join("\n"));
+});
+
 test("formatPercent drops a trailing .0 and caps at 100", () => {
   assert.equal(formatPercent(null), "—");
   assert.equal(formatPercent(0.9232), "92.3");
@@ -87,30 +126,41 @@ test("status text never exceeds 40 characters for any value combination", () => 
 
 const view = {
   turns: 3, segments: 2, streaming: false, rate: 43.1, peakTps: 60.2, avgTps: 45, ttftMs: 2204, elapsedMs: 72_000,
-  outputTokens: 3883, reasoningTokens: 2302, cacheHitRate: 0.994,
+  inputTokens: 7758, outputTokens: 3883, cacheReadTokens: 7000, cacheHitRate: 7000 / 7758,
+  session: { inputTokens: 50_000, outputTokens: 20_000, cacheReadTokens: 45_000, cacheHitRate: 0.9 },
   quotas: [{ ok: true, label: "DeepSeek", display: { zh: "¥0.61", en: "¥0.61" }, stale: false }],
   quotaNote: null,
 };
 
-test("tooltip lays out five fixed rows plus the action line", () => {
-  assert.equal(tooltipText(view, zh), [
+test("tooltip shows token totals with the cache hit rate for the turn and the session", () => {
+  const chinese = tooltipText(view, zh);
+  assert.equal(chinese, [
     "轮次 3 · 本轮 2 段",
     "速率 43.1 tok/s · 峰值 60.2 · 均速 45.0",
     "首字 2.2s · 本轮耗时 1m12s",
-    "输出 3.9k tok · 思考 2.3k tok · 缓存命中 99.4%",
+    "本轮 输入 7.8k · 输出 3.9k · 缓存命中 7k（90.2%）",
+    "会话 输入 50k · 输出 20k · 缓存命中 45k（90%）",
     "DeepSeek ¥0.61",
     "",
     "点击打开用量面板 →",
   ].join("\n"));
-  assert.equal(tooltipText(view, en), [
+  // 英文更占地方：卡片只保留本轮 token 行，会话累计在面板里看。
+  const english = tooltipText(view, en);
+  assert.equal(english, [
     "Turns 3 · this turn 2 seg",
     "Rate 43.1 tok/s · peak 60.2",
     "TTFT 2.2s · turn time 1m12s",
-    "Output 3.9k tok · cache 99.4%",
+    "Turn in 7.8k · out 3.9k · cached 7k (90.2%)",
     "DeepSeek ¥0.61",
     "",
     "Open usage dashboard →",
   ].join("\n"));
+});
+
+test("tooltip falls back to dashes when no token figures exist yet", () => {
+  const empty = { ...view, inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheHitRate: null, session: null };
+  assert.match(tooltipText(empty, zh), /\n本轮 输入 — · 输出 — · 缓存命中 —（—%）\n会话 输入 — · 输出 — · 缓存命中 —（—%）\n/);
+  assert.match(tooltipText(empty, en), /\nTurn in — · out — · cached — \(—%\)\n/);
 });
 
 test("tooltip keeps its row count while streaming and marks cached quota", () => {
@@ -131,7 +181,8 @@ test("tooltip explains a missing quota source without inventing a value", () => 
 test("tooltip never exceeds 200 characters, even with extreme values", () => {
   const extreme = {
     turns: 1234, segments: 12345, streaming: true, rate: 999.9, peakTps: 999.9, avgTps: 999.9, ttftMs: 3_700_000, elapsedMs: 3_700_000,
-    outputTokens: 1_500_000, reasoningTokens: 1_500_000, cacheHitRate: 0.9999,
+    inputTokens: 1_500_000, outputTokens: 1_500_000, cacheReadTokens: 1_500_000, cacheHitRate: 0.9999,
+    session: { inputTokens: 123_000_000, outputTokens: 9_500_000, cacheReadTokens: 120_000_000, cacheHitRate: 0.97 },
     quotas: [
       { ok: true, label: "DeepSeek", display: { zh: "¥123456.78", en: "¥123456.78" }, stale: true },
       { ok: true, label: "GLM Coding Plan", display: { zh: "5小时窗口剩余65% · 本周剩余15%", en: "5-hour window 65% left · weekly 15% left" }, stale: true },
