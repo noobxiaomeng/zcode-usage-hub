@@ -116,11 +116,47 @@ function snapshot(db, sessionId, now) {
   };
 }
 
+// 子代理：沿 parent_id 向下的 subagent_child 会话（只经由子代理向下；工作流子会话、fork 及 fork 名下的子代理不算）。
+// 「N 个」= 至少有一条子代理请求的会话数；token 与主对话同口径，只算已完成的请求。
+// 先按 session_parent_idx 取会话、再按会话索引聚合：真实库实测无子代理 0.2ms、29 个子代理 13ms（不筛 task_type 要 90–200ms）。
+const SUBAGENT_SESSIONS = `WITH RECURSIVE agents(id) AS (
+  SELECT id FROM session WHERE parent_id = ? AND task_type = 'subagent_child'
+  UNION ALL SELECT s.id FROM session s JOIN agents a ON s.parent_id = a.id WHERE s.task_type = 'subagent_child')`;
+const SUBAGENT_COLUMNS = ["input_tokens", "output_tokens", "reasoning_tokens", "cache_read_input_tokens"];
+
+function summarizeSubagents(db, sessionId) {
+  const row = prepare(db, `${SUBAGENT_SESSIONS}
+    SELECT COUNT(DISTINCT m.session_id) sessions, SUM(m.status = 'completed') requests,
+      ${SUBAGENT_COLUMNS.map((column) => `SUM(CASE WHEN m.status = 'completed' THEN m.${column} ELSE 0 END) ${column}`).join(", ")}
+    FROM model_usage m INDEXED BY ${USAGE_INDEX}
+    WHERE m.session_id IN (SELECT id FROM agents) AND m.query_source = 'subagent'`).get(sessionId);
+  const input = sum(row?.input_tokens);
+  const cacheRead = sum(row?.cache_read_input_tokens);
+  return {
+    sessions: row?.sessions ?? 0,
+    requests: row?.requests ?? 0,
+    inputTokens: input,
+    outputTokens: sum(row?.output_tokens),
+    reasoningTokens: sum(row?.reasoning_tokens),
+    cacheReadTokens: cacheRead,
+    cacheHitRate: input > 0 ? cacheRead / input : null,
+    totalTokens: input + sum(row?.output_tokens),
+  };
+}
+
 // 库不可用或查询失败返回 null（可通过 onError 拿到原因），界面显示 "—"。
 export function getSessionSnapshot(db, sessionId, { now = Date.now(), onError } = {}) {
   if (!db || !sessionId) return null;
   try {
-    return snapshot(db, sessionId, now);
+    const result = snapshot(db, sessionId, now);
+    // 子代理只是附加信息：查不了（旧版库没有 session.task_type / parent_id）就按「不可用」降级，不让整份快照失效。
+    try {
+      result.subagents = summarizeSubagents(db, sessionId);
+    } catch (error) {
+      onError?.(error);
+      result.subagents = null;
+    }
+    return result;
   } catch (error) {
     onError?.(error);
     return null;
