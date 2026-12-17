@@ -245,7 +245,7 @@
       $("spark").textContent = "";
     } else {
       rows($("turn"), [
-        [t.segments, turn.segments + " (" + (turn.status === "running" ? t.running : turn.status) + ")", true],
+        [t.segments, turn.completedSegments + " (" + (turn.status === "running" ? t.running : turn.status) + ")", true],
         [t.peak + " / " + t.avg, rate(turn.peakTps) + " / " + rate(turn.avgTps) + " tok/s", true],
         [t.elapsed, duration(turn.elapsedMs), true],
         [t.input + " / " + t.output + " / " + t.cacheHit, compact(turn.inputTokens) + " / " + compact(turn.outputTokens) + " / " + compact(turn.cacheReadTokens) + " tok"],

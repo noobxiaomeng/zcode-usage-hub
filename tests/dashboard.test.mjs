@@ -54,7 +54,7 @@ const snapshot = {
   live: { requestId: "r", rate: 64.2, ttftMs: 2731, streaming: true },
   snapshot: {
     sessionId: "sess_0123456789abcdef", turns: { total: 3, finished: 2, pending: 1 },
-    turn: { turnId: "t", status: "running", segments: 89, ttftMs: 2731, elapsedMs: 4_140_000, inputTokens: 1_800_000, outputTokens: 198_600, reasoningTokens: 0, cacheReadTokens: 1_780_000, cacheHitRate: 0.9889, tps: 64.2, peakTps: 86.4, avgTps: 66.1, spark: [63.4, 66.8, 70.5, 52.3, 69.4, 74.3, 64.9] },
+    turn: { turnId: "t", status: "running", segments: 89, completedSegments: 88, ttftMs: 2731, elapsedMs: 4_140_000, inputTokens: 1_800_000, outputTokens: 198_600, reasoningTokens: 0, cacheReadTokens: 1_780_000, cacheHitRate: 0.9889, tps: 64.2, peakTps: 86.4, avgTps: 66.1, spark: [63.4, 66.8, 70.5, 52.3, 69.4, 74.3, 64.9] },
     session: { requests: 129, inputTokens: 22_300_000, outputTokens: 245_900, reasoningTokens: 0, cacheReadTokens: 21_300_000, cacheHitRate: 0.956, totalTokens: 22_545_900 },
     trend: [63.4, 66.8, 70.5, 52.3, 69.4, 74.3, 64.9], provider: { providerId: "p1", modelId: "m1" },
   },
@@ -80,7 +80,8 @@ test("dashboard renders turn and session token totals with the cache hit rate", 
   // 当前 provider 没有额度结果时，KPI 退而显示第一个可用来源并标出是谁的
   assert.equal(page.text("k-quota"), "¥0.61 DeepSeek");
   const turn = page.text("turn");
-  assert.match(turn, /本轮步数89 \(进行中\)/);
+  // 「本轮步数」只算已完成的请求（第 89 步还在进行中），与会话累计的「步数」同口径
+  assert.match(turn, /本轮步数88 \(进行中\)/);
   assert.match(turn, /输入 \/ 输出 \/ 缓存命中1\.8M \/ 198\.6k \/ 1\.8M tok/);
   assert.match(turn, /命中率98\.9%/);
   const totals = page.text("totals");

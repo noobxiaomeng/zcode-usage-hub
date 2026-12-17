@@ -210,6 +210,17 @@ test("sessions that leave the workbench are no longer refreshed by the timer", a
   assert.ok(h.updates.get("sess-b").length >= 1);
 });
 
+test("a step counts once its request has completed", async (t) => {
+  const fx = seededDb();
+  const h = await setup(t, { fx });
+  fx.addRequest("sess-a", "t1", segment({ startedAt: 5000, status: "running", firstTokenAt: null, completedAt: null, durationMs: null, ttftMs: null }));
+  await h.generate("sess-a", "streaming", 42.1, { timeToFirstTokenMs: 900 });
+  // 第三段还在进行中：胶囊与会话累计只算已完成的两步，卡片的「本轮步数」也是同一口径
+  assert.equal(h.last("sess-a").text, "1 轮 2 步 · 42 tok/s");
+  assert.match(h.last("sess-a").tooltip, /^轮次 1 · 本轮 2 步 · 生成中\n/);
+  assertLimits(h);
+});
+
 test("a locale change redraws every session", async (t) => {
   const h = await setup(t, { fx: seededDb(), visible: ["sess-a", "sess-b"] });
   await h.setLocale("en-US");

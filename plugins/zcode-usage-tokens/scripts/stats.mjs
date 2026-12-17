@@ -1,4 +1,5 @@
-// 会话用量快照：轮数、本轮、段速率、TTFT、缓存命中、会话累计、近期走势。
+// 会话用量快照：轮数、本轮、速率、TTFT、缓存命中、会话累计、近期走势。
+// 「步」= 已完成的主对话请求：本轮的 completedSegments 与会话的 session.requests 同口径，进行中的那一步不计。
 // 只读查询；所有 model_usage 访问都按会话走索引（见 db.mjs 的 USAGE_INDEX）。
 import { openUsageDb, prepare, USAGE_INDEX } from "./db.mjs";
 
@@ -69,6 +70,7 @@ function summarizeTurn(db, sessionId, turnId, rows, now) {
     turnId,
     status,
     segments: rows.length,
+    completedSegments: rows.filter((row) => row.status === "completed").length,
     ttftMs: rows.map((row) => row.time_to_first_token_ms).find(isFinite) ?? null,
     elapsedMs: Math.max(0, end - first.started_at),
     outputTokens: column("output_tokens"),
@@ -90,7 +92,7 @@ function snapshot(db, sessionId, now) {
   const recent = prepare(db, `SELECT ${SEGMENT_COLUMNS} ${MAIN} AND status = 'completed' ORDER BY completed_at DESC LIMIT ${SPARK_SIZE}`).all(sessionId);
   let turn = null;
   if (last?.turn_id) {
-    const rows = prepare(db, `SELECT started_at, ${SEGMENT_COLUMNS} ${MAIN} AND turn_id = ? ORDER BY started_at ASC`).all(sessionId, last.turn_id);
+    const rows = prepare(db, `SELECT started_at, status, ${SEGMENT_COLUMNS} ${MAIN} AND turn_id = ? ORDER BY started_at ASC`).all(sessionId, last.turn_id);
     turn = summarizeTurn(db, sessionId, last.turn_id, rows, now);
   }
   const input = sum(totals?.input);
