@@ -15,6 +15,8 @@ test("the marketplace lists both plugins with versions matching their manifests"
     assert.match(plugin.displayName ?? "", /[A-Za-z]/, plugin.name);
     assert.match(plugin.displayName_i18n?.["zh-CN"] ?? "", /\p{Script=Han}/u, plugin.name);
   }
+  // 仓库根 package.json 跟随主插件版本，发布时别漏
+  assert.equal(read("package.json").version, read("plugins/zcode-usage-hub/.zcode-plugin/plugin.json").version);
 });
 
 test("the two plugins each contribute exactly one composer chip, session first", () => {
