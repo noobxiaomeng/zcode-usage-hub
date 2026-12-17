@@ -95,9 +95,9 @@ export function buildReport({ sessionId = null, snapshot = null, quotas = [], no
       lines.push("- 首字延迟 TTFT：—");
     }
     lines.push(`- 会话累计：${session.requests} 步 · 输入 ${compact(session.inputTokens)} · 输出 ${compact(session.outputTokens)} · 思考 ${compact(session.reasoningTokens)} · 缓存命中 ${compact(session.cacheReadTokens)}（${formatPercent(session.cacheHitRate)}%） · 合计 ${compact(session.totalTokens)} tok`);
-    // 子代理单列一行，不并入会话累计；旧版库没有这项数据时不输出。
-    if (subagents) {
-      lines.push(`- 子代理：${subagents.sessions} 个 · 输入 ${compact(subagents.inputTokens)} · 输出 ${compact(subagents.outputTokens)} · 思考 ${compact(subagents.reasoningTokens)} · 缓存命中 ${compact(subagents.cacheReadTokens)}（${formatPercent(subagents.cacheHitRate)}%）· 合计 ${compact(subagents.totalTokens)} tok`);
+    // 子代理单列一行，不并入会话累计；步数是子代理自己已完成的请求数。旧版库没有这项数据、或确实没有子代理时不输出。
+    if (subagents?.sessions > 0) {
+      lines.push(`- 子代理：${subagents.sessions} 个 · ${subagents.requests} 步 · 输入 ${compact(subagents.inputTokens)} · 输出 ${compact(subagents.outputTokens)} · 思考 ${compact(subagents.reasoningTokens)} · 缓存命中 ${compact(subagents.cacheReadTokens)}（${formatPercent(subagents.cacheHitRate)}%） · 合计 ${compact(subagents.totalTokens)} tok`);
     }
     lines.push(`- 近期走势：${sparkBars(trend) || "—"}`);
   }
