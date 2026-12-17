@@ -189,7 +189,7 @@ const chinese = {
     ...(view.subagents?.sessions > 0 ? [`子代理 ${view.subagents.sessions} 个 · ${count(view.subagents.totalTokens)} tok`] : []),
   ],
   openSubagents: "点击打开子代理面板 →",
-  // 由宽到窄：带单位 → 去掉单位 → 「子代理」缩成「子」
+  // 由宽到窄：带单位 → 去掉单位并把合计取整 → 「子代理」缩成「子」（这两档各来一遍）
   subagentCandidates: ({ count, total, shortTotal }) => [
     `子代理 ${count} · ${total} tok`, `子代理 ${count} · ${shortTotal}`, `子 ${count} · ${total} tok`, `子 ${count} · ${shortTotal}`,
   ],
@@ -270,8 +270,9 @@ export function tokenTooltipText(view, copy) {
   return composeCard(ladder, rows[0], copy.openTokens);
 }
 
-// 子代理卡片：个数与步数、输入输出、缓存命中与合计。三行最长也到不了 200 字符（计数取安全整数上限时实算：中文 156、英文 188），
-// 所以不需要像 Token 卡片那样逐行让位；composeCard 只留兜底截断。
+// 子代理卡片：个数与步数、输入输出、缓存命中与合计。用量库能给出的最大值（计数与每项 token 都到 SQLite 整数上限）实算中文 150、
+// 英文 182 字符，到不了 200，所以不需要像 Token 卡片那样逐行让位；只有超出库量级的数值才会触顶，那时 composeCard 的兜底
+// 只保留首行与引导行（明细行全部让出）。
 export function subagentTooltipText({ subagents }, copy) {
   const rows = copy.subagentRows({ subagents });
   return composeCard([rows], rows[0], copy.openSubagents);
