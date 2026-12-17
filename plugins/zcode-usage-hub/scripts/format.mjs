@@ -270,9 +270,9 @@ export function tokenTooltipText(view, copy) {
   return composeCard(ladder, rows[0], copy.openTokens);
 }
 
-// 子代理卡片：个数与步数、输入输出、缓存命中与合计；放不下时自下而上让行。
+// 子代理卡片：个数与步数、输入输出、缓存命中与合计。三行最长也到不了 200 字符（计数取安全整数上限时实算：中文 156、英文 188），
+// 所以不需要像 Token 卡片那样逐行让位；composeCard 只留兜底截断。
 export function subagentTooltipText({ subagents }, copy) {
   const rows = copy.subagentRows({ subagents });
-  const ladder = rows.map((_, kept) => rows.slice(0, kept + 1)).reverse();
-  return composeCard(ladder, rows[0], copy.openSubagents);
+  return composeCard([rows], rows[0], copy.openSubagents);
 }

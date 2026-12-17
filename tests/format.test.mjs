@@ -295,4 +295,8 @@ test("the subagent hover card lists steps and tokens and always fits", () => {
   const huge = { sessions: 999999, requests: 999999, inputTokens: 9.9e15, outputTokens: 9.9e15, reasoningTokens: 9.9e15,
     cacheReadTokens: 9.9e15, cacheHitRate: 0.9999, totalTokens: 1.9e16 };
   for (const copy of [zh, en]) assert.ok(subagentTooltipText({ subagents: huge }, copy).length <= TOOLTIP_MAX);
+  // 计数取到安全整数上限、token 到 1e21 量级时三行仍然全放得下：这张卡片不需要逐行让位
+  const largest = { sessions: Number.MAX_SAFE_INTEGER, requests: Number.MAX_SAFE_INTEGER, inputTokens: 9.9e20, outputTokens: 9.9e20,
+    reasoningTokens: 9.9e20, cacheReadTokens: 9.9e20, cacheHitRate: 0.9999, totalTokens: 1.98e21 };
+  for (const copy of [zh, en]) assert.equal(subagentTooltipText({ subagents: largest }, copy).split("\n").length, 5);
 });
