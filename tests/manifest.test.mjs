@@ -10,7 +10,10 @@ test("the marketplace lists both plugins with versions matching their manifests"
   for (const plugin of market.plugins) {
     const manifest = read(`${plugin.source}/.zcode-plugin/plugin.json`);
     assert.equal(plugin.version, manifest.version, plugin.name);
-    assert.equal(plugin.displayName, plugin.displayName);
+    assert.equal(manifest.name, plugin.name);
+    // 清单里没有 displayName，市场列表显示的是市场条目上的这个名字；中英文都得有
+    assert.match(plugin.displayName ?? "", /[A-Za-z]/, plugin.name);
+    assert.match(plugin.displayName_i18n?.["zh-CN"] ?? "", /\p{Script=Han}/u, plugin.name);
   }
 });
 
