@@ -1,11 +1,12 @@
 # zcode-usage-hub
 
-ZCode 桌面端原生插件：在输入框底栏常驻两个胶囊——**会话胶囊**「`1轮67步 · 130tok/s`」与 **Token 胶囊**「`6.4M tok · 命中 99%`」。悬停看详情（速率、耗时、本轮 / 会话 token、剩余额度），点击打开面板，`/usage` 输出文字报告。需 ZCode ≥ 3.18.2（扩展 API 1.4.0）。
+ZCode 桌面端原生插件：在输入框底栏常驻两个胶囊——**会话胶囊**「`1轮67步 · 130tok/s`」与 **Token 胶囊**「`6.4M tok · 命中 99%`」；可选再加装一个 **子代理胶囊**「`子代理 4 · 27.6M tok`」。悬停看详情（速率、耗时、本轮 / 会话 token、剩余额度），点击打开面板，`/usage` 输出文字报告。需 ZCode ≥ 3.18.2（扩展 API 1.4.0）。
 
-A native ZCode Desktop extension pair: a **session chip** (`1轮67步 · 130tok/s`) and a **token chip** (`6.4M tok · 命中 99%`) in the composer status slot, with hover cards (rate, timing, turn / session tokens, remaining quota), dashboards and a `/usage` command. In the English UI the session chip shows turns and tok/s (`1 turn · 130 tok/s`).
+A native ZCode Desktop extension pair: a **session chip** (`1轮67步 · 130tok/s`) and a **token chip** (`6.4M tok · 命中 99%`) in the composer status slot, with hover cards (rate, timing, turn / session tokens, remaining quota), dashboards and a `/usage` command; an optional third extension adds a **subagent chip** (`Sub 4 · 27.6M tok`). In the English UI the session chip shows turns and tok/s (`1 turn · 130 tok/s`).
 
 ```
 [🕐 1轮67步 · 130tok/s]  [🗄 6.4M tok · 命中 99%]
+[🤖 子代理 4 · 27.6M tok]  ← 可选，装了 zcode-usage-subagents 才有
 ```
 
 宿主规定每个插件在底栏只能放一个胶囊，所以 token 用量由伴生插件 `zcode-usage-tokens` 提供，两个插件一起装才有完整体验；想在底栏直接看到子代理用量，再加装另一个伴生插件 `zcode-usage-subagents`（可选）。
@@ -17,9 +18,9 @@ A native ZCode Desktop extension pair: a **session chip** (`1轮67步 · 130tok/
 - **子代理胶囊**（`zcode-usage-subagents`，可选）：`子代理 4 · 27.6M tok`——Agent 工具派出的子会话个数与合计 token，没有子代理的会话不显示；英文界面形如 `Sub 4 · 27.6M tok`
 - 「步」= 已完成的一次模型请求，进行中的那一步不计；胶囊、悬停卡片、`/usage` 与面板是同一口径
 - **子代理**：Agent 工具派出的子会话用量单独统计，Token 胶囊的悬停卡片、两个面板与 `/usage` 都有一行「子代理 N 个 · X tok」，子代理胶囊把它直接放在底栏；默认不并入会话数字，伴生插件有个开关可把它并入 Token 胶囊的会话总 token。工作流与 fork 出的会话不计
-- 两个胶囊的文案长度按宿主实际字体的实测宽度控制（无头 Chromium 量出来的），默认界面字号与调大一档（15px）下都不会被宿主截断；调到 16px 及以上时，宿主不会加宽胶囊，较长的文案会被截断
-- 悬停卡片：会话胶囊显示本轮步数、峰值 / 均速、首字延迟、耗时、当前 provider 的剩余额度；Token 胶囊显示本轮与会话的输入 / 输出 / 缓存命中 token 数、命中率及子代理一行；生成过程中行数固定不闪动
-- 面板：KPI、本轮明细（输入 / 输出 / 思考 / 缓存命中）与走势、会话累计与合计、子代理、额度窗口剩余与重置倒计时、配置表单；伴生插件另有一个只含 token 的精简面板
+- 三个胶囊的文案长度按宿主实际字体的实测宽度控制（无头 Chromium 量出来的），默认界面字号与调大一档（15px）下都不会被宿主截断；调到 16px 及以上时，宿主不会加宽胶囊，较长的文案会被截断
+- 悬停卡片：会话胶囊显示本轮步数、峰值 / 均速、首字延迟、耗时、当前 provider 的剩余额度；Token 胶囊显示本轮与会话的输入 / 输出 / 缓存命中 token 数、命中率及子代理一行；子代理胶囊显示个数与步数、输入 / 输出 / 思考、缓存命中与合计；生成过程中行数固定不闪动
+- 面板：KPI、本轮明细（输入 / 输出 / 思考 / 缓存命中）与走势、会话累计与合计、子代理、额度窗口剩余与重置倒计时、配置表单；Token 伴生插件另有一个只含 token 的精简面板，子代理伴生插件有一个只含汇总的小面板（个数、步数、合计、占主对话的比例）
 - 额度来源：DeepSeek 余额、GLM Coding Plan（5 小时 / 本周）、OpenCode Go（滚动 / 周 / 月），按当前 provider 自动选择，失败时回退上次成功值并标记为缓存值
 - 只读：不修改 ZCode 的任何文件；API Key 只在内存里发给对应厂商
 
@@ -43,6 +44,8 @@ node <ZCode 安装目录>/resources/glm/zcode.cjs plugins marketplace add noobxi
 |---|---|
 | `includeSubagents` | 默认关。打开后 Token 胶囊、悬停卡片的「会话」「会话合计」与 Token 面板的会话累计把子代理的 token 一并计入；无论开关如何，子代理都单列一行 |
 
+子代理伴生插件 `zcode-usage-subagents` 没有配置，不读 API Key。
+
 设置 → 插件 → zcode-usage-hub：
 
 | 键 | 说明 |
@@ -51,7 +54,7 @@ node <ZCode 安装目录>/resources/glm/zcode.cjs plugins marketplace add noobxi
 | `deepseekApiKey` / `opencodeGoApiKey` | 可选；默认自动读取 ZCode 里对应 provider 的明文 Key |
 | `dataRoot` | 可选；ZCode 数据根目录，留空自动探测 |
 
-口径与实现细节见 [plugins/zcode-usage-hub/README.md](plugins/zcode-usage-hub/README.md) 与 [plugins/zcode-usage-tokens/README.md](plugins/zcode-usage-tokens/README.md)。
+口径与实现细节见 [plugins/zcode-usage-hub/README.md](plugins/zcode-usage-hub/README.md)、[plugins/zcode-usage-tokens/README.md](plugins/zcode-usage-tokens/README.md) 与 [plugins/zcode-usage-subagents/README.md](plugins/zcode-usage-subagents/README.md)。
 
 ## 开发
 
