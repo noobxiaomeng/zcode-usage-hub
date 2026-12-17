@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const read = (path) => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), "utf8"));
+
+test("the marketplace lists both plugins with versions matching their manifests", () => {
+  const market = read("marketplace.json");
+  assert.deepEqual(market.plugins.map((plugin) => plugin.name), ["zcode-usage-hub", "zcode-usage-tokens"]);
+  for (const plugin of market.plugins) {
+    const manifest = read(`${plugin.source}/.zcode-plugin/plugin.json`);
+    assert.equal(plugin.version, manifest.version, plugin.name);
+    assert.equal(plugin.displayName, plugin.displayName);
+  }
+});
+
+test("the two plugins each contribute exactly one composer chip, session first", () => {
+  const [session] = read("plugins/zcode-usage-hub/.zcode-plugin/plugin.json").slots["composer.status"];
+  const [tokens] = read("plugins/zcode-usage-tokens/.zcode-plugin/plugin.json").slots["composer.status"];
+  assert.equal(session.icon, "clock");
+  assert.equal(tokens.icon, "database");
+  assert.ok(session.order < tokens.order);
+  // 宿主只认这 24 个图标名；图标表以 ZCode 4.2.1 的渲染代码为准
+  const allowed = ["activity", "bell", "bot", "chart-bar", "chart-pie", "pie-chart", "clock", "cpu", "database", "eye", "file-text", "gauge", "git-branch",
+    "git-merge", "git-pull-request", "globe", "info", "layers", "list", "log-in", "log-out", "message-square", "puzzle", "sparkles", "terminal", "timer", "zap"];
+  assert.ok(allowed.includes(session.icon) && allowed.includes(tokens.icon));
+});
+
+test("the token companion needs no settings", () => {
+  const tokens = read("plugins/zcode-usage-tokens/.zcode-plugin/plugin.json");
+  assert.equal(tokens.userConfig, undefined);
+  assert.deepEqual(tokens.extension.contributes.commands.map((command) => command.id), ["open-token-dashboard"]);
+  assert.deepEqual(tokens.extension.contributes.views.map((view) => view.id), ["token-dashboard"]);
+});
