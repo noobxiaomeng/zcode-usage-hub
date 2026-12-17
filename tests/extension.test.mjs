@@ -210,6 +210,24 @@ test("sessions that leave the workbench are no longer refreshed by the timer", a
   assert.ok(h.updates.get("sess-b").length >= 1);
 });
 
+test("generation events for sessions that are not visible are ignored", async (t) => {
+  const h = await setup(t, { fx: seededDb() });
+  await h.generate("sess-x", "final", 40);
+  assert.equal(h.updates.has("sess-x"), false);
+  await h.intervals.at(-1).fn();
+  assert.equal(h.updates.has("sess-x"), false, "不可见的会话不该被定时器刷新");
+});
+
+test("a refresh that finishes after its session left the workbench does not bring it back", async (t) => {
+  const h = await setup(t, { fx: seededDb() });
+  const pending = h.generate("sess-a", "final", 40);
+  await h.switchTo([]);
+  const written = h.updates.get("sess-a").length;
+  await pending;
+  await h.intervals.at(-1).fn();
+  assert.equal(h.updates.get("sess-a").length, written, "会话离开工作台后不再写它的槽位");
+});
+
 test("a step counts once its request has completed", async (t) => {
   const fx = seededDb();
   const h = await setup(t, { fx });
