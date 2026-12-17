@@ -158,8 +158,10 @@ export async function activate(ctx) {
   }
 
   function show(sessionId) {
-    if (sessionId) update(render(stateFor(sessionId)), { sessionId });
-    else update(render(null), "app");
+    if (!sessionId) return update(render(null), "app");
+    // 只写仍在跟踪的会话：会话离开工作台之后才结束的刷新，不得把它重新加回来。
+    const state = sessions.get(sessionId);
+    if (state) update(render(state), { sessionId });
   }
 
   async function refreshStats(sessionId) {
@@ -222,7 +224,8 @@ export async function activate(ctx) {
   ctx.workbench.onDidChange((event) => guarded("workbench", restoreVisible(event?.sessions ?? [])));
 
   ctx.models.onDidGenerate(({ sessionId, requestId, model, phase, outputTokensPerSecond: rate, timeToFirstTokenMs }) => {
-    if (!sessionId) return undefined;
+    // 只跟进仍在工作台里的会话：离开的会话不再因为它的事件被重新跟踪（后台会话、子代理的事件也会走到这里）。
+    if (!sessionId || !sessions.has(sessionId)) return undefined;
     const state = stateFor(sessionId);
     if (model?.providerId) {
       state.providerId = model.providerId;
@@ -237,7 +240,8 @@ export async function activate(ctx) {
     };
     show(sessionId);
     // 每段请求开始时读一次库（上一段刚落库）；段结束后再读一次并刷新额度。
-    return phase === "streaming" ? (newRequest ? refreshStats(sessionId) : undefined) : Promise.all([refreshStats(sessionId), refreshQuota()]);
+    const refresh = phase === "streaming" ? (newRequest ? refreshStats(sessionId) : null) : Promise.all([refreshStats(sessionId), refreshQuota()]);
+    return refresh ? guarded("generate", refresh) : undefined;
   });
 
   // 定时刷新全部可见会话与额度；返回本次刷新的 promise，便于等待一轮刷新结束。
