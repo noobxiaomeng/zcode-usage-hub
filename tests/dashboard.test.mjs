@@ -139,6 +139,27 @@ test("dashboard in tokens mode shows token dashes when there is no turn yet", as
   assert.match(page.text("turn"), /命中率—%/);
 });
 
+test("dashboard lists subagent usage and honours the merged scope in token mode", async () => {
+  const subagents = { sessions: 3, requests: 168, inputTokens: 20_000_000, outputTokens: 5_000_000, reasoningTokens: 0, cacheReadTokens: 19_000_000, cacheHitRate: 0.95, totalTokens: 25_000_000 };
+  const withSubagents = { ...snapshot, snapshot: { ...snapshot.snapshot, subagents } };
+  const full = await renderDashboard({ tools: { snapshot: withSubagents, quota: { results: [] } } });
+  assert.match(full.text("totals"), /合计（输入\+输出）22\.5M tok子代理3 个 · 25M tok/);
+  // 旧版库没有子代理数据时显示 —
+  const unavailable = await renderDashboard({ tools: { snapshot: { ...snapshot, snapshot: { ...snapshot.snapshot, subagents: null } }, quota: { results: [] } } });
+  assert.match(unavailable.text("totals"), /子代理—/);
+  // Token 面板开关打开：KPI 与合计都是并入后的数（面板工具已按胶囊的口径合并），合计标签写明
+  const merged = { ...withSubagents, mode: "tokens", includeSubagents: true,
+    snapshot: { ...withSubagents.snapshot, session: { ...withSubagents.snapshot.session, inputTokens: 42_300_000, outputTokens: 5_245_900, cacheReadTokens: 40_300_000, cacheHitRate: 0.9527, totalTokens: 47_545_900 } } };
+  const tokens = await renderDashboard({ tools: { snapshot: merged } });
+  assert.match(tokens.text("totals"), /合计（输入\+输出，含子代理）47\.5M tok子代理3 个 · 25M tok/);
+  assert.equal(tokens.text("k-input"), "42.3M");
+  assert.equal(tokens.text("k-hit"), "95.3%");
+  // 开关没开（或不是 Token 面板）时合计标签不带「含子代理」
+  assert.doesNotMatch(full.text("totals"), /含子代理/);
+  const english = await renderDashboard({ tools: { snapshot: { ...merged, locale: "en" } } });
+  assert.match(english.text("totals"), /Total \(in \+ out, incl\. subagents\)47\.5M tokSubagents3 · 25M tok/);
+});
+
 // 假 DOM 不解析 CSS：这里直接核对规则。.kpis 是 grid，Token 模式把它显示出来的那条规则优先级更高，
 // 必须也写 grid，否则四个 KPI 会竖着堆成一列。
 test("the tokens-only dashboard keeps the token KPIs in a grid", () => {
