@@ -1,10 +1,10 @@
 // ZCode Token 用量：输入框底栏的 Token 胶囊（会话总 token · 缓存命中率）+ hover 卡片 + 精简面板。
-// 主插件 zcode-usage-hub 的伴生插件：只读本地 usage 库，不读 provider 配置、不联网、不落盘。
+// 主插件 zcode-usage-hub 的伴生插件：只读本地 usage 库和自己的一个开关（会话总 token 是否并入子代理），不读 provider 配置、不联网、不落盘。
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultDbPath } from "./scripts/db.mjs";
 import { readSessionSnapshot } from "./scripts/stats.mjs";
-import { pickCopy, tokenStatusText, tokenTooltipText } from "./scripts/format.mjs";
+import { pickCopy, sessionScope, tokenStatusText, tokenTooltipText } from "./scripts/format.mjs";
 
 const SLOT_ID = "tokens";
 const VIEW_ID = "token-dashboard";
@@ -65,14 +65,37 @@ export async function activate(ctx) {
     return state;
   }
 
+  // 会话口径开关（默认关）：打开后把子代理的 token 并入胶囊、卡片的会话两行与面板；读不到设置按关处理。
+  let includeSubagents = false;
+  async function configure() {
+    try {
+      includeSubagents = (await ctx.settings?.get?.())?.values?.includeSubagents === true;
+    } catch (error) {
+      warnOnce("settings", error);
+      includeSubagents = false;
+    }
+  }
+
   function render(state) {
     const snapshot = state?.snapshot ?? null;
     // 没有任何已完成请求的会话按「无数据」显示。
-    const session = snapshot?.session?.requests ? snapshot.session : null;
+    if (!snapshot?.session?.requests) {
+      return {
+        text: tokenStatusText({ totalTokens: null, cacheHitRate: null }, copy),
+        tooltip: tokenTooltipText({ turn: snapshot?.turn ?? null, session: null }, copy),
+      };
+    }
+    const scoped = sessionScope(snapshot, { includeSubagents });
     return {
-      text: tokenStatusText({ totalTokens: session?.totalTokens ?? null, cacheHitRate: session?.cacheHitRate ?? null }, copy),
-      tooltip: tokenTooltipText({ turn: snapshot?.turn ?? null, session }, copy),
+      text: tokenStatusText({ totalTokens: scoped.session.totalTokens, cacheHitRate: scoped.session.cacheHitRate }, copy),
+      tooltip: tokenTooltipText({ turn: snapshot?.turn ?? null, ...scoped }, copy),
     };
+  }
+
+  // 面板只认 snapshot.session：并入时把它换成并入后的会话视图，其余字段（含 subagents）原样。
+  function scopedSnapshot(snapshot) {
+    const scoped = sessionScope(snapshot, { includeSubagents });
+    return scoped.merged ? { ...snapshot, session: scoped.session } : snapshot;
   }
 
   function update(patch, scope) {
@@ -115,6 +138,8 @@ export async function activate(ctx) {
     for (const sessionId of sessions.keys()) show(sessionId);
   });
   ctx.workbench.onDidChange((event) => guarded("workbench", restoreVisible(event?.sessions ?? [])));
+  // 开关一变，所有可见会话的胶囊与卡片立即按新口径重绘。
+  ctx.settings?.onDidChange?.(() => guarded("settings", configure().then(() => { for (const sessionId of sessions.keys()) show(sessionId); })));
   // 每段请求结束时读一次库（该段刚落库）；流式事件不读库。
   ctx.models.onDidGenerate(({ sessionId, phase }) => {
     if (!sessionId || !sessions.has(sessionId) || phase !== "final") return undefined;
@@ -126,7 +151,7 @@ export async function activate(ctx) {
   ctx.views.register(VIEW_ID, {
     entry: "./dashboard/index.html",
     tools: {
-      // 面板每次都直接读库，不依赖内存里的会话状态。
+      // 面板每次都直接读库，不依赖内存里的会话状态；会话口径与胶囊一致。
       snapshot: {
         run: async (_input, { view } = {}) => {
           const sessionId = view?.sessionId ?? null;
@@ -134,7 +159,8 @@ export async function activate(ctx) {
             sessionId,
             locale: copy.lang,
             live: null,
-            snapshot: sessionId ? await readSessionSnapshot(dbPath, sessionId) : null,
+            snapshot: sessionId ? scopedSnapshot(await readSessionSnapshot(dbPath, sessionId)) : null,
+            includeSubagents,
             mode: "tokens",
           };
         },
@@ -148,5 +174,6 @@ export async function activate(ctx) {
     return ctx.views.open(VIEW_ID, target);
   });
 
+  await configure();
   await restoreVisible(await ctx.workbench.visibleSessions());
 }

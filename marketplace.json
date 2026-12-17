@@ -33,11 +33,11 @@
     {
       "name": "zcode-usage-tokens",
       "source": "./plugins/zcode-usage-tokens",
-      "version": "0.1.0",
-      "description": "Shows the session's total tokens and cache hit rate at the bottom of the ZCode Desktop composer; hover for turn and session token figures, click for a tokens-only dashboard. Companion to zcode-usage-hub. Requires ZCode 3.18.2+.",
+      "version": "0.2.0",
+      "description": "Shows the session's total tokens and cache hit rate at the bottom of the ZCode Desktop composer; hover for turn and session token figures plus a subagent line, click for a tokens-only dashboard. An optional setting merges subagent tokens into the session total. Companion to zcode-usage-hub. Requires ZCode 3.18.2+.",
       "description_i18n": {
-        "en": "Shows the session's total tokens and cache hit rate at the bottom of the ZCode Desktop composer; hover for turn and session token figures, click for a tokens-only dashboard. Companion to zcode-usage-hub. Requires ZCode 3.18.2+.",
-        "zh-CN": "在 ZCode 桌面端输入框底部显示会话总 token 与缓存命中率；悬停看本轮 / 会话 token 明细，点击打开只含 token 的精简面板。zcode-usage-hub 的伴生插件（需 ZCode ≥ 3.18.2）。"
+        "en": "Shows the session's total tokens and cache hit rate at the bottom of the ZCode Desktop composer; hover for turn and session token figures plus a subagent line, click for a tokens-only dashboard. An optional setting merges subagent tokens into the session total. Companion to zcode-usage-hub. Requires ZCode 3.18.2+.",
+        "zh-CN": "在 ZCode 桌面端输入框底部显示会话总 token 与缓存命中率；悬停看本轮 / 会话 token 明细与「子代理 N 个 · X tok」，点击打开只含 token 的精简面板。可选开关把子代理 token 并入会话总 token。zcode-usage-hub 的伴生插件（需 ZCode ≥ 3.18.2）。"
       },
       "displayName": "Token Usage",
       "displayName_i18n": {

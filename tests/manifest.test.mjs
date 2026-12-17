@@ -29,9 +29,15 @@ test("the two plugins each contribute exactly one composer chip, session first",
   assert.ok(allowed.includes(session.icon) && allowed.includes(tokens.icon));
 });
 
-test("the token companion needs no settings", () => {
+test("the token companion exposes exactly one setting: the boolean subagent switch", () => {
   const tokens = read("plugins/zcode-usage-tokens/.zcode-plugin/plugin.json");
-  assert.equal(tokens.userConfig, undefined);
+  assert.deepEqual(Object.keys(tokens.userConfig ?? {}), ["includeSubagents"]);
+  const setting = tokens.userConfig.includeSubagents;
+  assert.equal(setting.type, "boolean");
+  assert.equal(setting.default, false);
+  assert.equal(setting.required, false);
+  assert.equal(typeof setting.title, "string");
+  assert.equal(typeof setting.description, "string");
   assert.deepEqual(tokens.extension.contributes.commands.map((command) => command.id), ["open-token-dashboard"]);
   assert.deepEqual(tokens.extension.contributes.views.map((view) => view.id), ["token-dashboard"]);
 });

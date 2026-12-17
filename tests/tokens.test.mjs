@@ -13,8 +13,9 @@ const segment = (overrides) => ({
 });
 const session = (sessionId) => ({ sessionId, workspace: "ws", isDraft: false, focused: true });
 
-// 伴生插件的宿主桩：故意不提供 settings / context / 额度相关的任何接口，fetch 一旦被调用就记下来并抛错。
-async function setup(t, { version = "4.2.1", locale = "zh-CN", visible = ["sess-a"], fx = null } = {}) {
+// 伴生插件的宿主桩：不提供 context / 额度相关的任何接口，fetch 一旦被调用就记下来并抛错。
+// settings 只在测试显式传入时提供（values 是同一个对象，改它再触发 onDidChange 模拟用户切换开关）。
+async function setup(t, { version = "4.2.1", locale = "zh-CN", visible = ["sess-a"], fx = null, settings = null } = {}) {
   const root = mkdtempSync(join(tmpdir(), "usage-tokens-"));
   mkdirSync(join(root, "app.asar"));
   writeFileSync(join(root, "app.asar", "package.json"), JSON.stringify({ version }));
@@ -61,6 +62,16 @@ async function setup(t, { version = "4.2.1", locale = "zh-CN", visible = ["sess-
     commands: { register(id, run) { commands.set(id, run); } },
     views: { register(id, view) { views.set(id, view); }, open: async (id, target) => { opened.push({ id, target }); } },
   };
+  // settings 只在测试显式传入时提供（values 是同一个对象：改它再触发 onDidChange，相当于用户切换开关）
+  if (settings) {
+    ctx.settings = {
+      get: async () => {
+        if (settings.fail) throw new Error("settings unavailable");
+        return settings;
+      },
+      onDidChange(listener) { handlers.settings = listener; },
+    };
+  }
   await activate(ctx);
   const last = (key) => updates.get(key)?.at(-1);
   return {
@@ -129,6 +140,63 @@ test("generation events for sessions that are not visible are ignored", async (t
   await h.generate("sess-x", "final");
   assert.equal(h.updates.has("sess-x"), false);
   assert.equal(h.updates.get("sess-a").length, 1);
+});
+
+function subagentDb() {
+  const fx = createUsageDb();
+  fx.addSession("sess-a", "/w", 0, { taskType: "interactive" });
+  fx.addRequest("sess-a", "t1", segment({ input: 1_000_000, cacheRead: 900_000, output: 100_000 }));
+  fx.addSession("sub-1", "/w", 0, { parentId: "sess-a", taskType: "subagent_child" });
+  fx.addRequest("sub-1", "t1", segment({ querySource: "subagent", input: 7_000_000, cacheRead: 6_000_000, output: 500_000 }));
+  return fx;
+}
+
+test("subagents stay separate by default and merge into the token chip only while the setting is on", async (t) => {
+  const fx = subagentDb();
+  const off = await setup(t, { fx });
+  // 默认关：胶囊与合计只算主对话，卡片单列一行，面板工具如实回报
+  assert.equal(off.last("sess-a").text, "1.1M tok · 命中 90%");
+  assert.match(off.last("sess-a").tooltip, /会话合计 1\.1M tok\n子代理 1 个 · 7\.5M tok\n\n点击打开/);
+  const tool = off.views.get("token-dashboard").tools.snapshot;
+  const payload = await tool.run({}, { view: { sessionId: "sess-a" } });
+  assert.equal(payload.includeSubagents, false);
+  assert.equal(payload.snapshot.session.totalTokens, 1_100_000);
+  assert.equal(payload.snapshot.subagents.totalTokens, 7_500_000);
+
+  // 显式关着时与默认一致
+  const settings = { values: { includeSubagents: false } };
+  const on = await setup(t, { fx, settings });
+  assert.equal(on.last("sess-a").text, "1.1M tok · 命中 90%");
+  // 打开后：胶囊、卡片、面板三处是同一个数
+  settings.values.includeSubagents = true;
+  await on.handlers.settings();
+  assert.equal(on.last("sess-a").text, "8.6M tok · 命中 86%");
+  assert.match(on.last("sess-a").tooltip, /会话合计（含子代理） 8\.6M tok\n子代理 1 个 · 7\.5M tok\n\n点击打开/);
+  const merged = await on.views.get("token-dashboard").tools.snapshot.run({}, { view: { sessionId: "sess-a" } });
+  assert.equal(merged.includeSubagents, true);
+  assert.equal(merged.snapshot.session.totalTokens, 8_600_000);
+  assert.equal(merged.snapshot.session.cacheHitRate, 6_900_000 / 8_000_000);
+  assert.equal(merged.snapshot.subagents.totalTokens, 7_500_000);
+  assert.equal(merged.snapshot.session.requests, 1); // 步数不并入
+  assertLimits(on);
+});
+
+test("a setting of includeSubagents without subagent data behaves like off", async (t) => {
+  const fx = subagentDb();
+  fx.db.exec("DROP TABLE session");
+  const h = await setup(t, { fx, settings: { values: { includeSubagents: true } } });
+  assert.equal(h.last("sess-a").text, "1.1M tok · 命中 90%");
+  assert.doesNotMatch(h.last("sess-a").tooltip, /子代理/);
+  const payload = await h.views.get("token-dashboard").tools.snapshot.run({}, { view: { sessionId: "sess-a" } });
+  assert.equal(payload.snapshot.subagents, null);
+  assert.equal(payload.snapshot.session.totalTokens, 1_100_000);
+});
+
+test("a failing settings read is reported once and leaves subagents separate", async (t) => {
+  const fx = subagentDb();
+  const h = await setup(t, { fx, settings: { values: { includeSubagents: true }, fail: true } });
+  assert.equal(h.last("sess-a").text, "1.1M tok · 命中 90%");
+  assert.equal(h.warnings.filter((message) => /settings/.test(message)).length, 1);
 });
 
 test("sessions that leave the workbench are no longer refreshed by the timer", async (t) => {
