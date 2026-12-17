@@ -34,6 +34,7 @@ test("buildReport lists turns, rate, TTFT, tokens and every quota source", () =>
       tps: 43.1, peakTps: 60.2, avgTps: 45, spark: [10, 60.2],
     },
     session: { requests: 12, inputTokens: 50_000, outputTokens: 20_000, reasoningTokens: 2000, cacheReadTokens: 45_000, cacheHitRate: 0.9, totalTokens: 70_000 },
+    subagents: { sessions: 3, requests: 168, inputTokens: 20_000_000, outputTokens: 5_000_000, reasoningTokens: 0, cacheReadTokens: 19_000_000, cacheHitRate: 0.95, totalTokens: 25_000_000 },
     trend: [10, 20],
     provider: { providerId: "deepseek", modelId: "deepseek-chat" },
   };
@@ -51,6 +52,8 @@ test("buildReport lists turns, rate, TTFT, tokens and every quota source", () =>
   assert.match(report, /首字延迟 TTFT：2\.2s/);
   assert.match(report, /本轮 token：输入 7\.8k · 输出 3\.9k · 思考 2\.3k · 缓存命中 7k（90\.2%）/);
   assert.match(report, /会话累计：12 步 · 输入 50k · 输出 20k · 思考 2k · 缓存命中 45k（90%） · 合计 70k tok/);
+  // 子代理单列一行、紧跟会话累计；主插件的会话累计不并入
+  assert.match(report, /合计 70k tok\n- 子代理：3 个 · 输入 20M · 输出 5M · 思考 0 · 缓存命中 19M（95%）· 合计 25M tok\n- 近期走势/);
   assert.match(report, /DeepSeek：余额 ¥0\.61（充值 ¥0\.61 · 赠送 ¥0\.00）/);
   assert.match(report, /GLM Coding Plan：未配置 Key/);
   assert.match(report, /OpenCode Go：滚动 剩余87% · 周 剩余26% · 月 剩余29%（缓存值） · 周窗口 1 小时后重置/);
@@ -58,6 +61,8 @@ test("buildReport lists turns, rate, TTFT, tokens and every quota source", () =>
   const far = buildReport({ snapshot: null, now: 8_200_000, quotas: [{ ok: true, source: "x", label: "X", fetchedAt: 8_200_000, detail: { zh: "x" },
     windows: [{ label: { zh: "月" }, percentUsed: 10, resetAt: 8_200_000 + 11 * 86_400_000 + 23 * 3_600_000 + 50 * 60_000 }] }] });
   assert.match(far, /月窗口 12 天 0 小时后重置/);
+  // 旧版库没有子代理数据：不输出这一行
+  assert.doesNotMatch(buildReport({ snapshot: { ...snapshot, subagents: null }, quotas: [], now: 0 }), /子代理：/);
 });
 
 test("buildReport explains a missing usage database and failed quota lookups without inventing numbers", () => {

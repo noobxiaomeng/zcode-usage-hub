@@ -122,7 +122,7 @@
       connecting: "连接中…", live: "实时", offline: "未连接：请在 ZCode 面板中打开", noHost: "当前环境没有 ZCode 面板接口",
       saved: "已保存", saveFailed: "保存失败", running: "进行中", finished: "已结束", pending: "进行中/排队",
       segments: "本轮步数", peak: "峰值", avg: "均速", elapsed: "本轮耗时", output: "输出", reasoning: "思考", cacheHit: "缓存命中", cacheHitRate: "命中率",
-      requests: "步数", input: "输入", total: "合计（输入+输出）", trend: "近期走势", noTurn: "本轮尚无已完成的请求", noData: "暂无数据",
+      requests: "步数", input: "输入", total: "合计（输入+输出）", totalWithSubagents: "合计（输入+输出，含子代理）", subagents: "子代理", trend: "近期走势", noTurn: "本轮尚无已完成的请求", noData: "暂无数据",
       noKey: "未配置 Key：在右侧填写后保存", failed: "查询失败", cached: "缓存值", resetsIn: "重置", resetsSoon: "即将重置",
       left: "剩余", noSource: "当前 provider 没有对应的额度接口", noQuota: "没有可用的额度来源，请在配置里填写 API Key",
       noSession: "未识别到会话"
@@ -133,7 +133,7 @@
       connecting: "Connecting…", live: "live", offline: "Disconnected: open this view inside ZCode", noHost: "ZCode host API is not available here",
       saved: "Saved", saveFailed: "Save failed", running: "running", finished: "finished", pending: "in progress / queued",
       segments: "Steps this turn", peak: "Peak", avg: "Avg", elapsed: "Turn time", output: "Output", reasoning: "Reasoning", cacheHit: "Cache hit", cacheHitRate: "Hit rate",
-      requests: "Steps", input: "Input", total: "Total (in + out)", trend: "Recent rate", noTurn: "No completed request in this turn yet", noData: "No data",
+      requests: "Steps", input: "Input", total: "Total (in + out)", totalWithSubagents: "Total (in + out, incl. subagents)", subagents: "Subagents", trend: "Recent rate", noTurn: "No completed request in this turn yet", noData: "No data",
       noKey: "Key not set: enter it under Settings", failed: "Lookup failed", cached: "cached", resetsIn: "resets in", resetsSoon: "resets soon",
       left: "left", noSource: "No quota source for the current provider", noQuota: "No quota source available. Add an API key under Settings.",
       noSession: "No session detected"
@@ -260,6 +260,7 @@
       $("spark").textContent = bars(turn.spark);
     }
     var session = snapshot && snapshot.session;
+    var subagents = snapshot ? snapshot.subagents : null;
     rows($("totals"), session ? [
       [t.requests, String(session.requests), true],
       [t.input, compact(session.inputTokens) + " tok"],
@@ -267,7 +268,9 @@
       [t.reasoning, compact(session.reasoningTokens) + " tok"],
       [t.cacheHit, compact(session.cacheReadTokens) + " tok"],
       [t.cacheHitRate, percent(session.cacheHitRate) + "%"],
-      [t.total, compact(session.totalTokens) + " tok"],
+      // Token 面板的并入开关由伴生插件在工具侧合并数据并带上 includeSubagents；这里只负责把口径写在标签上
+      [data.includeSubagents ? t.totalWithSubagents : t.total, compact(session.totalTokens) + " tok"],
+      [t.subagents, subagents ? subagents.sessions + (language === "zh" ? " 个" : "") + " · " + compact(subagents.totalTokens) + " tok" : DASH],
       [t.trend, bars(snapshot.trend), true]
     ] : [[t.requests, t.noData, true]]);
   }
