@@ -118,7 +118,7 @@ function snapshot(db, sessionId, now) {
 
 // 子代理：沿 parent_id 向下的 subagent_child 会话（只经由子代理向下；工作流子会话、fork 及 fork 名下的子代理不算）。
 // 「N 个」= 至少有一条子代理请求的会话数；token 与主对话同口径，只算已完成的请求。
-// 先按 session_parent_idx 取会话、再按会话索引聚合：真实库实测无子代理 0.2ms、29 个子代理 13ms（不筛 task_type 要 90–200ms）。
+// 先按 task_type / parent_id 取出子代理会话、再按会话索引聚合（用哪个索引由查询计划决定）：真实库实测无子代理 0.2ms、29 个子代理 13ms（不筛 task_type 要 90–200ms）。
 const SUBAGENT_SESSIONS = `WITH RECURSIVE agents(id) AS (
   SELECT id FROM session WHERE parent_id = ? AND task_type = 'subagent_child'
   UNION ALL SELECT s.id FROM session s JOIN agents a ON s.parent_id = a.id WHERE s.task_type = 'subagent_child')`;

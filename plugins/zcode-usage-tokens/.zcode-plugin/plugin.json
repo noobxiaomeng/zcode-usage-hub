@@ -42,7 +42,7 @@
   "userConfig": {
     "includeSubagents": {
       "title": "会话总 token 并入子代理",
-      "description": "打开后，Token 胶囊、悬停卡片里的会话两行与 Token 面板的会话累计把子代理（Agent 工具派出的子会话）的 token 一并计入；默认只算主对话。无论开关如何，卡片与面板都会单列「子代理 N 个 · X tok」。工作流与 fork 出的会话不计。",
+      "description": "打开后，Token 胶囊、悬停卡片里的会话两行与 Token 面板的会话累计把子代理（Agent 工具派出的子会话）的 token 一并计入；默认只算主对话。有子代理时，无论开关如何，卡片与面板都单列「子代理 N 个 · X tok」。工作流与 fork 出的会话不计。",
       "type": "boolean",
       "default": false,
       "required": false
