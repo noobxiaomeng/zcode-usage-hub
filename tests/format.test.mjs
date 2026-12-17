@@ -68,10 +68,15 @@ test("textWidth never underestimates and stays within 1% above what Chromium ren
   }
 });
 
-test("the chip budget stays inside the host's 128px text box even one font step above the default", () => {
+test("the chip budget fits the host's 128px text box at the default font and one step above", () => {
   // 宿主文字区用无头 Chromium 实测为 128px（160 − 2px 边框 − 12px 内边距 − 14px 图标 − 4px 间距），界面字号调大后也不再变宽。
-  // 128 × 12 / 13 ≈ 118：界面字号从 14 调到 15（文字 13px）时依然放得下。
-  assert.equal(STATUS_PX, 118);
+  const BOX = 128;
+  assert.ok(BOX - STATUS_PX >= 8, `默认字号（文字 12px）下至少留 8px：${STATUS_PX}`);
+  assert.ok(STATUS_PX * 13 / 12 <= BOX, `界面字号调到 15px（文字 13px）时也必须放得下：${STATUS_PX}`);
+});
+
+test("textWidth treats control characters as one em instead of returning NaN", () => {
+  assert.ok(Number.isFinite(textWidth("a\nb\tc")));
 });
 
 test("the session chip shows turns, steps and a rounded rate within the width budget", () => {
@@ -88,7 +93,12 @@ test("the session chip shows turns, steps and a rounded rate within the width bu
   assert.equal(sessionStatusText({ turns: 37, steps: 1234, rate: 109.2 }, zh), "37轮1.2k步·109tok/s");
   assert.equal(sessionStatusText({ turns: 37, steps: 3959, rate: 109.2 }, zh), "37轮4k步 · 109tok/s");
   assert.equal(sessionStatusText({ turns: 37, steps: 12_345, rate: 109.2 }, zh), "37轮12k步·109tok/s");
-  assert.equal(sessionStatusText({ turns: 1234, steps: 1_234_567, rate: 999.9 }, zh), "1234 轮 · 1000 tok/s");
+  assert.equal(sessionStatusText({ turns: 1234, steps: 1_234_567, rate: 999.9 }, zh), "1234轮1M步·1ktok/s");
+  // 速率取整后进位到千位时和 1000 一样走紧凑写法，不出现「1000 tok/s」
+  assert.equal(sessionStatusText({ turns: 3, steps: 0, rate: 999.4 }, zh), "3 轮 · 999 tok/s");
+  assert.equal(sessionStatusText({ turns: 3, steps: 0, rate: 999.6 }, zh), "3 轮 · 1k tok/s");
+  // 连 k 记法都放不下时才省略步数
+  assert.equal(sessionStatusText({ turns: 99999, steps: 123_456_789, rate: 999 }, zh), "99999 轮 · 999 tok/s");
   assert.equal(sessionStatusText({ turns: 3, steps: 0, rate: 1120 }, zh), "3 轮 · 1.1k tok/s");
   assert.equal(sessionStatusText({ turns: null, steps: null, rate: null }, zh), "— 轮 · — tok/s");
 });
@@ -100,7 +110,23 @@ test("the token chip shows total tokens and the cache hit rate, shortening only 
   assert.equal(tokenStatusText({ totalTokens: 22_545_900, cacheHitRate: 0.956 }, zh), "22.5M tok · 命中96%");
   assert.equal(tokenStatusText({ totalTokens: 115_400_000, cacheHitRate: 0.98 }, zh), "115M tok · 命中 98%");
   assert.equal(tokenStatusText({ totalTokens: 999_900_000, cacheHitRate: 1 }, zh), "1B tok · 命中 100%");
+  assert.equal(tokenStatusText({ totalTokens: 999_900_000, cacheHitRate: 1 }, en), "1B tok · 100% hit");
   assert.equal(tokenStatusText({ totalTokens: null, cacheHitRate: null }, zh), "— tok · 命中率 —%");
+});
+
+test("the no-token placeholder also goes through the width budget", () => {
+  const verbose = { ...zh, noTokens: "—".repeat(50) };
+  const text = tokenStatusText({ totalTokens: null, cacheHitRate: null }, verbose);
+  assert.ok(text.length <= STATUS_MAX && textWidth(text) <= STATUS_PX, text);
+});
+
+test("even absurd numbers produce a chip that fits", () => {
+  for (const copy of [zh, en]) {
+    for (const rate of [1e15, 1e21, 1e100]) {
+      const text = sessionStatusText({ turns: 99999, steps: 999_999_999, rate }, copy);
+      assert.ok(text.length <= STATUS_MAX && textWidth(text) <= STATUS_PX, `${copy.lang}: ${text}`);
+    }
+  }
 });
 
 test("no input makes a chip exceed the width budget or the host's 40 characters", () => {

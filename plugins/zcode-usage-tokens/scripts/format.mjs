@@ -63,24 +63,34 @@ const ASCII_WIDTHS = [
 // 会出现在文案里的少数非 ASCII 符号（同样实测）；汉字、全角标点、箭头及其余未知字符一律按 12px。
 const SYMBOL_WIDTHS = new Map([[0x00a5, 705], [0x00b7, 290], [0x2013, 649], [0x2014, 1297], [0x2026, 977], [0x2192, 1200]]);
 
-// 估算一段文字在底栏里的显示宽度（12px 界面文字下的像素）。只会高估、不会低估。
+// 估算一段文字在底栏里的显示宽度（12px 界面文字下的像素）。只会高估、不会低估；控制字符按一个字宽计。
 export function textWidth(text) {
   let total = 0;
   for (const char of String(text)) {
     const code = char.codePointAt(0);
-    total += code < 128 ? ASCII_WIDTHS[code - 32] : SYMBOL_WIDTHS.get(code) ?? 1200;
+    total += code >= 32 && code < 128 ? ASCII_WIDTHS[code - 32] : SYMBOL_WIDTHS.get(code) ?? 1200;
   }
   return Math.round(total) / 100;
 }
 
-const rateLabel = (rate) => (!Number.isFinite(rate) ? DASH : rate < 10 ? rate.toFixed(1) : rate < 1000 ? String(Math.round(rate)) : compact(rate));
+// 速率取整后进位到千位（999.5 以上）时与 1000 一样走紧凑写法。
+const rateLabel = (rate) => {
+  if (!Number.isFinite(rate)) return DASH;
+  if (rate < 10) return rate.toFixed(1);
+  const rounded = Math.round(rate);
+  return rounded < 1000 ? String(rounded) : compact(rounded);
+};
 const wholePercent = (ratio) => (Number.isFinite(ratio) ? String(Math.round(Math.min(ratio, 1) * 100)) : DASH);
 const compactWhole = (value) => compactWholeNumbers.format(value).replace("K", "k");
 
-// 依次尝试由宽到窄的候选，取第一个放得下的；全放不下就把第一个截到宿主的 40 字符上限。
+// 依次尝试由宽到窄的候选，取第一个放得下的；全放不下（只有数值离谱时才会这样）就把最窄的那个按宽度截到放得下为止。
 function fitStatus(candidates) {
   const fits = (text) => textWidth(text) <= STATUS_PX && text.length <= STATUS_MAX;
-  return candidates.find(fits) ?? `${candidates[0].slice(0, STATUS_MAX - 1)}…`;
+  const chosen = candidates.find(fits);
+  if (chosen) return chosen;
+  let text = candidates.at(-1);
+  while (text.length > 1 && !fits(text)) text = `${text.slice(0, -2)}…`;
+  return text;
 }
 
 // 会话胶囊：轮数、步数（没有就不显示）、速率。上千的步数另备两种 k 记法（三位有效数字、取整），精确值放不下时依次退让，尽量保住步数。
@@ -94,9 +104,9 @@ export function sessionStatusText({ turns, steps, rate }, copy) {
   }));
 }
 
-// Token 胶囊：会话总 token（输入 + 输出）与缓存命中率；没有已完成请求时显示占位。
+// Token 胶囊：会话总 token（输入 + 输出）与缓存命中率；没有已完成请求时显示占位（同样受宽度预算约束）。
 export function tokenStatusText({ totalTokens, cacheHitRate }, copy) {
-  if (totalTokens == null) return copy.noTokens;
+  if (totalTokens == null) return fitStatus([copy.noTokens]);
   return fitStatus(copy.tokenCandidates({ total: compact(totalTokens), shortTotal: compactWhole(totalTokens), hit: wholePercent(cacheHitRate) }));
 }
 
@@ -153,17 +163,12 @@ const chinese = {
 // 英文卡片与中文同为 4 行，速率行不带均速。
 const english = {
   lang: "en",
-  sessionCandidates: ({ turns, stepLabels, rate }) => {
+  // 英文单词长，「N turns N steps · R tok/s」最窄也在 130px 以上，放不进步数；步数在悬停卡片与面板里看。
+  sessionCandidates: ({ turns, rate }) => {
     const word = turns === "1" ? "turn" : "turns";
-    const steps = stepLabels[0];
-    return [
-      `${turns} ${word}${steps ? ` ${steps} steps` : ""} · ${rate} tok/s`,
-      ...(steps ? [`${turns} ${word} ${steps} steps · ${rate}tok/s`] : []),
-      `${turns} ${word} · ${rate} tok/s`,
-      `${rate} tok/s`,
-    ];
+    return [`${turns} ${word} · ${rate} tok/s`, `${rate} tok/s`];
   },
-  tokenCandidates: ({ total, hit }) => [`${total} tok · ${hit}% hit`, `${total} tok`],
+  tokenCandidates: ({ total, shortTotal, hit }) => [`${total} tok · ${hit}% hit`, `${shortTotal} tok · ${hit}% hit`, `${total} tok`],
   noTokens: "— tok · —% hit",
   noQuota: "Quota —",
   staleLegend: "*cached",
