@@ -1,0 +1,73 @@
+{
+  "name": "zcode-usage-hub",
+  "version": "0.1.0",
+  "description": "Shows turn count, tok/s, TTFT and remaining quota at the bottom of the ZCode Desktop composer; hover for details, click for a dashboard, /usage for a report. Requires ZCode 3.18.2+.",
+  "description_i18n": {
+    "en": "Shows turn count, tok/s, TTFT and remaining quota at the bottom of the ZCode Desktop composer; hover for details, click for a dashboard, /usage for a report. Requires ZCode 3.18.2+.",
+    "zh-CN": "在 ZCode 桌面端输入框底部显示对话轮数、tok/s、首字延迟与剩余额度；悬停看详情，点击打开面板，/usage 输出报告（需 ZCode ≥ 3.18.2）。"
+  },
+  "author": {
+    "name": "noobxiaomeng"
+  },
+  "license": "MIT",
+  "keywords": [
+    "usage",
+    "quota",
+    "tps",
+    "ttft",
+    "monitor"
+  ],
+  "commands": "commands",
+  "extension": {
+    "engines": { "zcode": "^1.4.0" },
+    "main": "./extension.mjs",
+    "activationEvents": ["onAvailable"],
+    "contributes": {
+      "commands": [
+        {
+          "id": "open-usage-dashboard",
+          "title": { "zh-CN": "打开用量面板", "en-US": "Open usage dashboard" }
+        }
+      ],
+      "views": [
+        {
+          "id": "usage-dashboard",
+          "title": { "zh-CN": "用量与额度", "en-US": "Usage & Quota" },
+          "icon": "activity"
+        }
+      ]
+    }
+  },
+  "slots": {
+    "composer.status": [{ "id": "usage", "icon": "activity", "target": { "command": "open-usage-dashboard" } }]
+  },
+  "userConfig": {
+    "bigmodelApiKey": {
+      "title": "GLM Coding Plan API Key",
+      "description": "查询 GLM Coding Plan 5 小时 / 每周额度用。OAuth 登录的凭据已加密、插件无法使用，需填写 open.bigmodel.cn（国际站 api.z.ai）的 API Key；留空则显示「未配置」。",
+      "type": "string",
+      "sensitive": true,
+      "required": false
+    },
+    "deepseekApiKey": {
+      "title": "DeepSeek API Key（可选覆盖）",
+      "description": "默认自动读取 ZCode 里 DeepSeek provider 的 Key；仅在自动发现失败时填写。",
+      "type": "string",
+      "sensitive": true,
+      "required": false
+    },
+    "opencodeGoApiKey": {
+      "title": "OpenCode Go API Key（可选覆盖）",
+      "description": "默认自动读取 ZCode 里 OpenCode Go provider 的 Key；仅在自动发现失败时填写。",
+      "type": "string",
+      "sensitive": true,
+      "required": false
+    },
+    "dataRoot": {
+      "title": "ZCode 数据目录（可选）",
+      "description": "存放 .zcode/v2/provider_config.json 的数据根目录；留空则自动探测。",
+      "type": "directory",
+      "required": false
+    }
+  }
+}

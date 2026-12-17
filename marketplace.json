@@ -1,0 +1,33 @@
+{
+  "name": "zcode-usage-hub-market",
+  "description": "zcode-usage-hub 插件市场：ZCode 桌面端的用量与额度状态栏。",
+  "owner": {
+    "name": "noobxiaomeng"
+  },
+  "plugins": [
+    {
+      "name": "zcode-usage-hub",
+      "source": "./plugins/zcode-usage-hub",
+      "version": "0.1.0",
+      "description": "Shows turn count, tok/s, TTFT and remaining quota at the bottom of the ZCode Desktop composer; hover for details, click for a dashboard, /usage for a report. Requires ZCode 3.18.2+.",
+      "description_i18n": {
+        "en": "Shows turn count, tok/s, TTFT and remaining quota at the bottom of the ZCode Desktop composer; hover for details, click for a dashboard, /usage for a report. Requires ZCode 3.18.2+.",
+        "zh-CN": "在 ZCode 桌面端输入框底部显示对话轮数、tok/s、首字延迟与剩余额度；悬停看详情，点击打开面板，/usage 输出报告（需 ZCode ≥ 3.18.2）。"
+      },
+      "displayName": "Usage & Quota",
+      "displayName_i18n": {
+        "zh-CN": "用量与额度"
+      },
+      "author": {
+        "name": "noobxiaomeng"
+      },
+      "category": "developer-tools",
+      "keywords": [
+        "usage",
+        "quota",
+        "tps",
+        "ttft"
+      ]
+    }
+  ]
+}

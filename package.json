@@ -1,0 +1,13 @@
+{
+  "name": "zcode-usage-hub",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shows turn count, tok/s, TTFT and remaining quota at the bottom of the ZCode Desktop composer.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  }
+}

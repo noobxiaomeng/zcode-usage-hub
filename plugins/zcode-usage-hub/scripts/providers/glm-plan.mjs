@@ -1,0 +1,61 @@
+// GLM Coding Plan 套餐额度：GET /api/monitor/usage/quota/limit（bigmodel.cn 或 z.ai 国际站，Bearer API Key）。
+// 平铺形状（fox 插件 2026-10-16 实测）：
+//   { code:200, data:{ level, limits:[ { type:'CREDIT_LIMIT', unit:3, number:5, usage, currentValue, remaining, percentage },
+//                                        { type:'CREDIT_LIMIT', unit:6, number:1, ..., percentage:92, nextResetTime } ] } }
+//   percentage 是已用百分比；unit 3 × n → n 小时窗口，unit 6 × 1 → 本周。
+// 老套餐是嵌套形状：limits[].TOKENS_LIMIT.{ percentage, remaining, total, nextResetTime }。
+import { hostOf, number, okResult, percentLeft, quotaWindow, tightest } from "./result.mjs";
+
+const HOSTS = ["open.bigmodel.cn", "api.z.ai"];
+const ENDPOINT = "/api/monitor/usage/quota/limit";
+
+function windowLabel(unit, count) {
+  if (unit === 3 && count) return { zh: `${count}小时`, en: `${count}-hour`, short: { zh: `${count}h`, en: `${count}h` } };
+  if (unit === 6 && count === 1) return { zh: "本周", en: "weekly", short: { zh: "周", en: "wk" } };
+  if (unit === 6 && count) return { zh: `${count}周`, en: `${count}-week`, short: { zh: `${count}周`, en: `${count}w` } };
+  if (!unit || !count) return { zh: "套餐", en: "plan", short: { zh: "套餐", en: "plan" } };
+  // 认不出的组合原样标注，不硬猜窗口长度。
+  return { zh: `unit${unit}×${count}`, en: `unit${unit}x${count}`, short: { zh: `u${unit}×${count}`, en: `u${unit}x${count}` } };
+}
+
+const named = (name) => ({ zh: name, en: name, short: { zh: name, en: name } });
+
+const provider = {
+  id: "glm-plan",
+  label: "GLM Coding Plan",
+  kind: "quota",
+  settingsKey: "bigmodelApiKey",
+  ttlMs: 60_000,
+  url: (hint) => `https://${hostOf(hint?.baseUrl) === "api.z.ai" ? "api.z.ai" : "open.bigmodel.cn"}${ENDPOINT}`,
+  matches: ({ providerId, templateId, baseUrl }) =>
+    /^account:(bigmodel|zai)-/.test(providerId) || /bigmodel|zhipu|glm|z\.ai/i.test(templateId ?? "") || HOSTS.includes(hostOf(baseUrl)),
+  parse(json, { fetchedAt }) {
+    if (json?.code != null && Number(json.code) !== 200) return null;
+    const limits = Array.isArray(json?.data?.limits) ? json.data.limits : [];
+    const windows = limits.flatMap((item) => {
+      if (!item || typeof item !== "object") return [];
+      if (number(item.percentage) != null) {
+        return [quotaWindow(windowLabel(number(item.unit), number(item.number)), {
+          percentUsed: item.percentage, remaining: number(item.remaining), total: number(item.usage), resetAt: number(item.nextResetTime),
+        })];
+      }
+      const nested = item.TOKENS_LIMIT;
+      if (number(nested?.percentage) == null) return [];
+      return [quotaWindow(named(typeof item.name === "string" && item.name.trim() ? item.name.trim() : "套餐"), {
+        percentUsed: nested.percentage, remaining: number(nested.remaining), total: number(nested.total) ?? number(nested.limit), resetAt: number(nested.nextResetTime) ?? number(item.nextResetTime),
+      })];
+    });
+    if (!windows.length) return null;
+    const primary = tightest(windows);
+    return okResult(provider, {
+      display: { zh: `${primary.short.zh}余${percentLeft(primary)}%`, en: `${primary.short.en} ${percentLeft(primary)}% left` },
+      detail: {
+        zh: windows.map((window) => `${window.label.zh} 剩余${percentLeft(window)}%`).join(" · "),
+        en: windows.map((window) => `${window.label.en} ${percentLeft(window)}% left`).join(" · "),
+      },
+      windows,
+    }, fetchedAt);
+  },
+};
+
+export default provider;

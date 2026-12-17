@@ -1,0 +1,290 @@
+// ZCode 用量与额度：输入框底栏状态条（轮数 · tok/s · TTFT · 额度）+ hover 卡片 + 面板。
+// 数据只读：本地 usage 库 + 各厂商额度接口；任何数据源失败都只降级显示，不影响客户端。
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { defaultDbPath } from "./scripts/db.mjs";
+import { readSessionSnapshot } from "./scripts/stats.mjs";
+import { pickCopy, statusText, tooltipText } from "./scripts/format.mjs";
+import { candidateProviderConfigPaths, findProviderConfig, loadProviderRules } from "./scripts/credentials.mjs";
+import { createQuotaService } from "./scripts/quota.mjs";
+
+const SLOT_ID = "usage";
+const VIEW_ID = "usage-dashboard";
+const COMMAND_ID = "open-usage-dashboard";
+const REFRESH_MS = 20_000;
+const SETTING_KEYS = new Set(["bigmodelApiKey", "deepseekApiKey", "opencodeGoApiKey", "dataRoot"]);
+const DASH = "—";
+
+const notes = {
+  zh: {
+    noSource: "当前 provider 无额度接口",
+    noKey: (label) => `${label} 未配置 Key`,
+    failed: (label, error) => `${label} 查询失败(${error})`,
+  },
+  en: {
+    noSource: "No quota source for this provider",
+    noKey: (label) => `${label} key not set`,
+    failed: (label, error) => `${label} unavailable (${error})`,
+  },
+};
+
+function supportsDesktopVersion(version) {
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:\+[\w.-]+)?$/.exec(version ?? "");
+  if (!match) return false;
+  const [major, minor, patch] = match.slice(1).map(Number);
+  return major > 3 || (major === 3 && (minor > 18 || (minor === 18 && patch >= 2)));
+}
+
+// 额度缓存只存最近成功的结果（不含密钥），重启后先显示旧值并标 stale。
+function fileStorage(file) {
+  return {
+    load() {
+      try {
+        return JSON.parse(readFileSync(file, "utf8"));
+      } catch {
+        return null;
+      }
+    },
+    save(record) {
+      try {
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, JSON.stringify(record));
+      } catch {}
+    },
+  };
+}
+
+async function currentLocale(ctx) {
+  try {
+    return (await ctx.env?.get?.())?.locale ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function activate(ctx) {
+  // 扩展 API 1.4.0（含槽位）从 ZCode 3.18.2 起可用；更早的版本没有这些接口。
+  let version;
+  try {
+    ({ version } = JSON.parse(readFileSync(join(process.resourcesPath, "app.asar", "package.json"), "utf8")));
+  } catch {
+    ctx.log.warn("Could not determine the ZCode Desktop version. Usage & Quota requires ZCode 3.18.2 or later.");
+    return;
+  }
+  if (!supportsDesktopVersion(version)) {
+    ctx.log.warn(`Usage & Quota requires ZCode 3.18.2 or later (installed: ${version}).`);
+    return;
+  }
+
+  let copy = pickCopy((await currentLocale(ctx)) ?? Intl.DateTimeFormat().resolvedOptions().locale);
+  const warned = new Set();
+  const warnOnce = (subject, error) => {
+    if (warned.has(subject)) return;
+    warned.add(subject);
+    ctx.log.warn(`Usage & Quota: ${subject} unavailable`, error?.message ?? error);
+  };
+
+  // 每次读取都单独开只读连接、读完即关，不长期占用 ZCode 的库文件；启动时只检查一次库是否存在。
+  const dbPath = defaultDbPath();
+  if (!existsSync(dbPath)) warnOnce("usage database", new Error("cannot open the ZCode usage database read-only"));
+
+  const quota = createQuotaService({ storage: fileStorage(join(ctx.extension.dataPath, "quota-cache.json")), log: (error) => warnOnce("quota cache", error) });
+  let values = {};
+  async function configure() {
+    try {
+      values = (await ctx.settings?.get?.())?.values ?? {};
+    } catch (error) {
+      warnOnce("settings", error);
+      values = {};
+    }
+    const dataRoot = typeof values.dataRoot === "string" && values.dataRoot.trim() ? values.dataRoot.trim() : undefined;
+    quota.configure({ values, rules: loadProviderRules(findProviderConfig(candidateProviderConfigPaths({ dataRoot }))) });
+  }
+
+  // 每个可见会话一份状态：当前 provider、事件带来的实时值、库内快照。
+  const sessions = new Map();
+  function stateFor(sessionId) {
+    let state = sessions.get(sessionId);
+    if (!state) {
+      state = { providerId: null, live: null, snapshot: null, snapshotAt: 0 };
+      sessions.set(sessionId, state);
+    }
+    return state;
+  }
+
+  function quotaNote(state, result, provider) {
+    if (!state?.providerId) return null;
+    if (!provider) return notes[copy.lang].noSource;
+    if (result && !result.ok) {
+      return result.error === "no-key" ? notes[copy.lang].noKey(provider.label) : notes[copy.lang].failed(provider.label, result.error);
+    }
+    return null;
+  }
+
+  function render(state) {
+    const snapshot = state?.snapshot ?? null;
+    const live = state?.live ?? null;
+    const turn = snapshot?.turn ?? null;
+    const running = turn?.status === "running";
+    const result = state?.providerId ? quota.current(state.providerId) : undefined;
+    const rate = live?.rate ?? turn?.tps ?? null;
+    const ttftMs = live?.ttftMs ?? turn?.ttftMs ?? null;
+    return {
+      text: statusText({ turns: snapshot?.turns.total ?? null, rate, ttftMs, quota: result?.ok ? result : null }, copy),
+      tooltip: tooltipText({
+        turns: snapshot ? snapshot.turns.total : DASH,
+        segments: turn?.segments ?? 0,
+        streaming: live?.streaming === true,
+        rate,
+        peakTps: turn?.peakTps ?? null,
+        avgTps: turn?.avgTps ?? null,
+        ttftMs,
+        elapsedMs: turn ? turn.elapsedMs + (running ? Date.now() - (state.snapshotAt || Date.now()) : 0) : null,
+        outputTokens: turn?.outputTokens ?? 0,
+        reasoningTokens: turn?.reasoningTokens ?? 0,
+        cacheHitRate: snapshot?.session.cacheHitRate ?? null,
+        quotas: result?.ok ? [result] : [],
+        quotaNote: quotaNote(state, result, state?.providerId ? quota.sourceFor(state.providerId) : undefined),
+      }, copy),
+    };
+  }
+
+  function update(patch, scope) {
+    try {
+      ctx.slots.update(SLOT_ID, patch, scope);
+    } catch (error) {
+      warnOnce("slot update", error);
+    }
+  }
+
+  function show(sessionId) {
+    if (sessionId) update(render(stateFor(sessionId)), { sessionId });
+    else update(render(null), "app");
+  }
+
+  async function refreshStats(sessionId) {
+    const state = stateFor(sessionId);
+    state.snapshot = await readSessionSnapshot(dbPath, sessionId, { onError: (error) => warnOnce("usage statistics", error) });
+    state.snapshotAt = Date.now();
+    state.providerId ||= state.snapshot?.provider?.providerId ?? null;
+    show(sessionId);
+  }
+
+  // 当前 provider 以会话上下文（所选模型）为准，事件在其后跟进。
+  async function resolveProvider(sessionId) {
+    const state = stateFor(sessionId);
+    try {
+      state.providerId = (await ctx.context?.get?.(sessionId))?.model?.providerId || state.providerId;
+    } catch (error) {
+      warnOnce("session context", error);
+    }
+  }
+
+  // 刷新有 key 的来源，以及各会话当前 provider 对应的来源（没 key 的会得到 no-key 结果，用于提示）。
+  async function refreshQuota() {
+    const wanted = new Set(quota.withKeys());
+    for (const state of sessions.values()) {
+      const provider = state.providerId ? quota.sourceFor(state.providerId) : null;
+      if (provider) wanted.add(provider.id);
+    }
+    if (!wanted.size) return;
+    try {
+      await quota.refresh([...wanted]);
+    } catch (error) {
+      warnOnce("quota", error);
+    }
+    for (const sessionId of sessions.keys()) show(sessionId);
+  }
+
+  async function restore(sessionId) {
+    await resolveProvider(sessionId);
+    await refreshStats(sessionId);
+  }
+
+  async function restoreVisible(visible) {
+    await Promise.all([...new Set(visible.map((item) => item.sessionId).filter(Boolean))].map(restore));
+    await refreshQuota();
+  }
+
+  await configure();
+  show(null);
+  ctx.env?.onDidChange?.(({ locale }) => {
+    const next = pickCopy(locale);
+    if (next === copy) return;
+    copy = next;
+    show(null);
+    for (const sessionId of sessions.keys()) show(sessionId);
+  });
+  ctx.settings?.onDidChange?.(() => configure().then(refreshQuota));
+  ctx.workbench.onDidChange(({ sessions: visible } = {}) => restoreVisible(visible ?? []));
+
+  ctx.models.onDidGenerate(({ sessionId, requestId, model, phase, outputTokensPerSecond: rate, timeToFirstTokenMs }) => {
+    if (!sessionId) return undefined;
+    const state = stateFor(sessionId);
+    if (model?.providerId) state.providerId = model.providerId;
+    const newRequest = state.live?.requestId !== requestId;
+    state.live = {
+      requestId,
+      rate: Number.isFinite(rate) ? rate : null,
+      ttftMs: Number.isFinite(timeToFirstTokenMs) ? timeToFirstTokenMs : state.live?.ttftMs ?? null,
+      streaming: phase === "streaming",
+    };
+    show(sessionId);
+    // 每段请求开始时读一次库（上一段刚落库）；段结束后再读一次并刷新额度。
+    return phase === "streaming" ? (newRequest ? refreshStats(sessionId) : undefined) : Promise.all([refreshStats(sessionId), refreshQuota()]);
+  });
+
+  const timer = setInterval(() => {
+    for (const sessionId of sessions.keys()) refreshStats(sessionId);
+    refreshQuota();
+  }, REFRESH_MS);
+  timer.unref?.();
+
+  ctx.views.register(VIEW_ID, {
+    entry: "./dashboard/index.html",
+    tools: {
+      snapshot: {
+        run: async (_input, { view } = {}) => {
+          const sessionId = view?.sessionId ?? null;
+          const state = sessions.get(sessionId);
+          return {
+            sessionId,
+            locale: copy.lang,
+            providerId: state?.providerId ?? null,
+            live: state?.live ?? null,
+            snapshot: sessionId ? await readSessionSnapshot(dbPath, sessionId) : null,
+            quota: state?.providerId ? quota.current(state.providerId) ?? null : null,
+          };
+        },
+      },
+      quota: {
+        run: async (_input, { view } = {}) => {
+          await refreshQuota();
+          const state = sessions.get(view?.sessionId);
+          return {
+            results: quota.all(),
+            currentSource: state?.providerId ? quota.sourceFor(state.providerId)?.id ?? null : null,
+          };
+        },
+      },
+      // 面板保存配置：只认 manifest 声明的键；空值表示清除；返回值永不回显内容。
+      saveSettings: {
+        run: async (input) => {
+          const key = typeof input?.key === "string" ? input.key.trim() : "";
+          if (!SETTING_KEYS.has(key)) throw new Error(`Unknown setting: ${key}`);
+          const value = typeof input.value === "string" ? input.value.trim() : "";
+          await ctx.settings.update(value ? { values: { [key]: value } } : { clear: [key] });
+          return { saved: true, key };
+        },
+      },
+    },
+  });
+  ctx.commands.register(COMMAND_ID, ({ scope } = {}) => {
+    const target = scope?.kind === "session" ? { sessionId: scope.sessionId }
+      : scope?.kind === "workspace" ? { workspace: scope.workspace }
+        : "app";
+    return ctx.views.open(VIEW_ID, target);
+  });
+
+  await restoreVisible(await ctx.workbench.visibleSessions());
+}
