@@ -113,7 +113,6 @@ const hitRate = (value) => `${formatPercent(value)}%`;
 
 const chinese = {
   lang: "zh",
-  turnsItem: (turns) => `轮${turns}`,
   sessionCandidates: ({ turns, steps, rate }) => [
     `${turns} 轮${steps ? ` ${steps} 步` : ""} · ${rate} tok/s`,
     ...(steps ? [`${turns}轮${steps}步 · ${rate}tok/s`] : []),
@@ -124,7 +123,6 @@ const chinese = {
     `${total} tok · 命中率 ${hit}%`, `${total} tok · 命中 ${hit}%`, `${shortTotal} tok · 命中 ${hit}%`, `${total} tok`,
   ],
   noTokens: "— tok · 命中率 —%",
-  ttftItem: (ttft) => `首字${ttft}`,
   noQuota: "额度 —",
   staleLegend: "*为缓存值",
   open: "点击打开用量面板 →",
@@ -140,20 +138,11 @@ const chinese = {
     `会话 输入 ${count(view.session?.inputTokens)} · 输出 ${count(view.session?.outputTokens)} · 缓存命中 ${count(view.session?.cacheReadTokens)}（${hitRate(view.session?.cacheHitRate)}）`,
     `会话合计 ${count(view.session?.totalTokens)} tok`,
   ],
-  rows: (view) => [
-    `轮次 ${view.turns} · 本轮 ${view.segments} 段${view.streaming ? " · 生成中" : ""}`,
-    `速率 ${formatRate(view.rate)} tok/s · 峰值 ${formatRate(view.peakTps)} · 均速 ${formatRate(view.avgTps)}`,
-    `首字 ${formatDuration(view.ttftMs)} · 本轮耗时 ${formatDuration(view.elapsedMs)}`,
-    `本轮 输入 ${count(view.inputTokens)} · 输出 ${count(view.outputTokens)} · 缓存命中 ${count(view.cacheReadTokens)}（${hitRate(view.cacheHitRate)}）`,
-    `会话 输入 ${count(view.session?.inputTokens)} · 输出 ${count(view.session?.outputTokens)} · 缓存命中 ${count(view.session?.cacheReadTokens)}（${hitRate(view.session?.cacheHitRate)}）`,
-    quotaRow(view, chinese),
-  ],
 };
 
-// 英文更长：布局里静态去掉 Reasoning、Avg 与会话 token 行（面板里看），行数与中文一样固定。
+// 英文卡片与中文同为 4 行，速率行不带均速。
 const english = {
   lang: "en",
-  turnsItem: (turns) => `${turns} ${turns === "1" ? "turn" : "turns"}`,
   sessionCandidates: ({ turns, steps, rate }) => {
     const word = turns === "1" ? "turn" : "turns";
     return [
@@ -165,7 +154,6 @@ const english = {
   },
   tokenCandidates: ({ total, hit }) => [`${total} tok · ${hit}% hit`, `${total} tok`],
   noTokens: "— tok · —% hit",
-  ttftItem: (ttft) => `TTFT ${ttft}`,
   noQuota: "Quota —",
   staleLegend: "*cached",
   open: "Open usage dashboard →",
@@ -181,53 +169,10 @@ const english = {
     `Session in ${count(view.session?.inputTokens)} · out ${count(view.session?.outputTokens)} · cached ${count(view.session?.cacheReadTokens)} (${hitRate(view.session?.cacheHitRate)})`,
     `Session total ${count(view.session?.totalTokens)} tok`,
   ],
-  rows: (view) => [
-    `Turns ${view.turns} · this turn ${view.segments} seg${view.streaming ? " · generating" : ""}`,
-    `Rate ${formatRate(view.rate)} tok/s · peak ${formatRate(view.peakTps)}`,
-    `TTFT ${formatDuration(view.ttftMs)} · turn time ${formatDuration(view.elapsedMs)}`,
-    `Turn in ${count(view.inputTokens)} · out ${count(view.outputTokens)} · cached ${count(view.cacheReadTokens)} (${hitRate(view.cacheHitRate)})`,
-    quotaRow(view, english),
-  ],
 };
 
 export function pickCopy(locale) {
   return /^zh(?:[-_]|$)/i.test(locale ?? "") ? chinese : english;
-}
-
-// 状态条：轮数 · 速率 · TTFT · 额度；放不下时按保留优先级从尾部删项。
-export function statusText({ turns, rate, ttftMs, quota }, copy) {
-  const items = [
-    copy.turnsItem(turns == null ? DASH : formatTurns(turns)),
-    `${formatRate(rate)}tok/s`,
-    copy.ttftItem(formatDuration(ttftMs)),
-  ];
-  if (quota?.ok && quota.display?.[copy.lang]) items.push(quota.display[copy.lang]);
-  let text = items.join(" · ");
-  while (text.length > STATUS_MAX && items.length > 1) {
-    items.pop();
-    text = items.join(" · ");
-  }
-  return text.length > STATUS_MAX ? `${text.slice(0, STATUS_MAX - 1)}…` : text;
-}
-
-// 卡片：数据行 + 空行 + 引导行。常规数值全量显示；放不下时先去额度备注、再去 stale 图例，
-// 然后自下而上让出数据行（额度行始终保留）。同一语言下常规数值不触发，行数稳定，不会在悬停时长高。
-export function tooltipText(view, copy) {
-  const rows = copy.rows(view);
-  const head = rows.slice(0, -1);
-  const quota = (options) => quotaRow(view, copy, options);
-  const layouts = (lines) => {
-    const body = lines.slice(0, -1);
-    const bare = quota({ note: false, legend: false });
-    const ladder = [lines, [...body, quota({ note: false })]];
-    for (let kept = body.length; kept >= 0; kept--) ladder.push([...body.slice(0, kept), bare]);
-    return ladder;
-  };
-  const fits = (lines) => [...lines, "", copy.open].join("\n").length <= TOOLTIP_MAX;
-  // 容量按「生成中」这个最长的标题来判断：悬停期间开始生成时行数不变，卡片才不会闪。
-  const index = layouts(copy.rows({ ...view, streaming: true })).findIndex(fits);
-  const chosen = index < 0 ? [rows[0].slice(0, TOOLTIP_MAX - copy.open.length - 2)] : layouts(rows)[index];
-  return [...chosen, "", copy.open].join("\n");
 }
 
 const fitsCard = (lines, open) => [...lines, "", open].join("\n").length <= TOOLTIP_MAX;

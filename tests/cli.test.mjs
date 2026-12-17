@@ -46,10 +46,10 @@ test("buildReport lists turns, rate, TTFT, tokens and every quota source", () =>
   const report = buildReport({ snapshot, quotas, now: 8_200_000 });
   assert.match(report, /^会话 sess-a/m);
   assert.match(report, /对话轮数：3（已结束 2 · 进行中 1）/);
-  assert.match(report, /生成速率：43\.1 tok\/s（本轮 2 段 · 峰值 60\.2 · 均速 45\.0）/);
+  assert.match(report, /生成速率：43\.1 tok\/s（本轮 2 步 · 峰值 60\.2 · 均速 45\.0）/);
   assert.match(report, /首字延迟 TTFT：2\.2s/);
   assert.match(report, /本轮 token：输入 7\.8k · 输出 3\.9k · 思考 2\.3k · 缓存命中 7k（90\.2%）/);
-  assert.match(report, /会话累计：请求 12 · 输入 50k · 输出 20k · 思考 2k · 缓存命中 45k（90%） · 合计 70k tok/);
+  assert.match(report, /会话累计：12 步 · 输入 50k · 输出 20k · 思考 2k · 缓存命中 45k（90%） · 合计 70k tok/);
   assert.match(report, /DeepSeek：余额 ¥0\.61（充值 ¥0\.61 · 赠送 ¥0\.00）/);
   assert.match(report, /GLM Coding Plan：未配置 Key/);
   assert.match(report, /OpenCode Go：滚动 剩余87% · 周 剩余26% · 月 剩余29%（缓存值） · 周窗口 1 小时后重置/);

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createUsageDb } from "./helpers.mjs";
 import { activate } from "../plugins/zcode-usage-hub/extension.mjs";
-import { STATUS_MAX, TOOLTIP_MAX } from "../plugins/zcode-usage-hub/scripts/format.mjs";
+import { STATUS_MAX, STATUS_PX, TOOLTIP_MAX, textWidth } from "../plugins/zcode-usage-hub/scripts/format.mjs";
 
 const segment = (overrides) => ({
   startedAt: 0, firstTokenAt: 100, completedAt: 1100, durationMs: 1100, ttftMs: 800, input: 1000, cacheRead: 900, output: 100,
@@ -103,6 +103,7 @@ function assertLimits(h) {
   for (const [key, patches] of h.updates) {
     for (const patch of patches) {
       assert.ok(patch.text.length <= STATUS_MAX, `${key}: ${patch.text}`);
+      assert.ok(textWidth(patch.text) <= STATUS_PX, `${key}: ${patch.text}`);
       assert.ok(patch.tooltip.length <= TOOLTIP_MAX, `${key}: ${patch.tooltip}`);
     }
   }
@@ -132,14 +133,14 @@ test("older ZCode versions never touch the slot", async (t) => {
 test("activation writes an app placeholder and restores each visible session from the database", async (t) => {
   const h = await setup(t, { fx: seededDb(), visible: ["sess-a", "sess-b"] });
   assert.ok(h.last("app").text.length <= STATUS_MAX);
-  assert.match(h.last("app").text, /^轮— · —tok\/s · 首字—$/);
+  assert.match(h.last("app").text, /^— 轮 · — tok\/s$/);
   // sess-a：1 轮已结束；速率取库内最近有效段；当前 provider 来自 context（未设置时退库内记录）
-  assert.equal(h.last("sess-a").text, "轮1 · 50.0tok/s · 首字0.8s · ¥0.61");
-  assert.match(h.last("sess-a").tooltip, /^轮次 1 · 本轮 2 段\n/);
+  assert.equal(h.last("sess-a").text, "1 轮 2 步 · 50 tok/s");
+  assert.match(h.last("sess-a").tooltip, /^轮次 1 · 本轮 2 步\n/);
   // 卡片同时给出本轮与会话的 输入 / 输出 / 缓存命中 token 数和命中率
-  assert.match(h.last("sess-a").tooltip, /\n本轮 输入 2k · 输出 150 · 缓存命中 1\.8k（90%）\n会话 输入 2k · 输出 150 · 缓存命中 1\.8k（90%）\n/);
+  assert.match(h.last("sess-a").tooltip, /\nDeepSeek 余额 ¥0\.61（充值 ¥0\.61 · 赠送 ¥0\.00）\n\n点击打开用量面板 →$/);
   // sess-b 没有任何请求、context 也没有 provider：不知道当前 provider，就不显示额度项。
-  assert.equal(h.last("sess-b").text, "轮2 · —tok/s · 首字—");
+  assert.equal(h.last("sess-b").text, "2 轮 · — tok/s");
   assert.equal(h.calls[0].url, "https://api.deepseek.com/user/balance");
   assert.equal(h.calls[0].init.headers.Authorization, "Bearer rule-deepseek");
   assertLimits(h);
@@ -149,8 +150,8 @@ test("streaming events drive the live rate and TTFT without changing the card he
   const h = await setup(t, { fx: seededDb() });
   const before = h.last("sess-a").tooltip.split("\n").length;
   await h.generate("sess-a", "streaming", 42.1, { timeToFirstTokenMs: 900 });
-  assert.equal(h.last("sess-a").text, "轮1 · 42.1tok/s · 首字0.9s · ¥0.61");
-  assert.match(h.last("sess-a").tooltip, /^轮次 1 · 本轮 2 段 · 生成中\n/);
+  assert.equal(h.last("sess-a").text, "1 轮 2 步 · 42 tok/s");
+  assert.match(h.last("sess-a").tooltip, /^轮次 1 · 本轮 2 步 · 生成中\n/);
   assert.equal(h.last("sess-a").tooltip.split("\n").length, before);
   assertLimits(h);
 });
@@ -159,7 +160,7 @@ test("the final event refreshes statistics and quota", async (t) => {
   const h = await setup(t, { fx: seededDb() });
   await h.generate("sess-a", "streaming", 42.1, { timeToFirstTokenMs: 900 });
   await h.generate("sess-a", "final", 39.8, { timeToFirstTokenMs: 900 });
-  assert.equal(h.last("sess-a").text, "轮1 · 39.8tok/s · 首字0.9s · ¥0.61");
+  assert.equal(h.last("sess-a").text, "1 轮 2 步 · 40 tok/s");
   assert.doesNotMatch(h.last("sess-a").tooltip, /生成中/);
   assert.match(h.last("sess-a").tooltip, /峰值 100\.0 · 均速 75\.0/);
   assert.ok(h.calls.length >= 1 && h.calls.every((call) => call.url === "https://api.deepseek.com/user/balance"));
@@ -184,7 +185,7 @@ test("a settings change picks up a new GLM key on the next event", async (t) => 
   await h.generate("sess-a", "final", 30, { model: { providerId: "account:bigmodel-individual-coding-plan", modelId: "glm-5.4" } });
   const call = h.calls.find((item) => item.url.includes("bigmodel"));
   assert.deepEqual([call.url, call.init.headers.Authorization], ["https://open.bigmodel.cn/api/monitor/usage/quota/limit", "Bearer manual-glm"]);
-  assert.equal(h.last("sess-a").text, "轮1 · 30.0tok/s · 首字0.8s · 5h余90%");
+  assert.equal(h.last("sess-a").text, "1 轮 2 步 · 30 tok/s");
   assert.doesNotMatch(JSON.stringify(h.last("sess-a")), /manual-glm|rule-deepseek/);
   assertLimits(h);
 });
@@ -193,11 +194,11 @@ test("sessions keep their own numbers when the workbench changes", async (t) => 
   const h = await setup(t, { fx: seededDb() });
   const a = h.last("sess-a").text;
   await h.switchTo(["sess-a", "sess-b"]);
-  assert.match(h.last("sess-b").text, /^轮2 · /);
+  assert.match(h.last("sess-b").text, /^2 轮 · /);
   assert.equal(h.last("sess-a").text, a);
   await h.generate("sess-b", "streaming", 112.6);
   assert.equal(h.last("sess-a").text, a);
-  assert.match(h.last("sess-b").text, /112\.6tok\/s/);
+  assert.match(h.last("sess-b").text, /113 tok\/s/);
 });
 
 test("sessions that leave the workbench are no longer refreshed by the timer", async (t) => {
@@ -212,17 +213,17 @@ test("sessions that leave the workbench are no longer refreshed by the timer", a
 test("a locale change redraws every session", async (t) => {
   const h = await setup(t, { fx: seededDb(), visible: ["sess-a", "sess-b"] });
   await h.setLocale("en-US");
-  assert.match(h.last("sess-a").text, /^1 turn · 50\.0tok\/s · TTFT 0\.8s · ¥0\.61$/);
-  assert.match(h.last("app").text, /^— turns · —tok\/s · TTFT —$/);
+  assert.match(h.last("sess-a").text, /^1 turn · 50 tok\/s$/);
+  assert.match(h.last("app").text, /^— turns · — tok\/s$/);
   assert.match(h.last("sess-b").tooltip, /Open usage dashboard →$/);
 });
 
 test("a missing usage database degrades to dashes instead of throwing", async (t) => {
   const h = await setup(t);
-  assert.equal(h.last("sess-a").text, "轮— · —tok/s · 首字—");
+  assert.equal(h.last("sess-a").text, "— 轮 · — tok/s");
   // 统计项全部显示 "—"；额度不依赖 usage 库，事件里带 provider 就照常查询。
   await h.generate("sess-a", "streaming", 12.5);
-  assert.equal(h.last("sess-a").text, "轮— · 12.5tok/s · 首字— · ¥0.61");
+  assert.equal(h.last("sess-a").text, "— 轮 · 13 tok/s");
   assert.ok(h.warnings.length >= 1);
   assertLimits(h);
 });
@@ -261,5 +262,5 @@ test("context.get supplies the current provider when the database has no rows", 
   assert.doesNotMatch(h.last("sess-a").text, /¥/);
   h.contexts["sess-a"] = { model: { providerId: "deepseek", modelId: "deepseek-chat" } };
   await h.switchTo(["sess-a", "sess-b"]);
-  assert.match(h.last("sess-a").text, /^轮0 · —tok\/s · 首字— · ¥0\.61$/);
+  assert.match(h.last("sess-a").text, /^0 轮 · — tok\/s$/);
 });
