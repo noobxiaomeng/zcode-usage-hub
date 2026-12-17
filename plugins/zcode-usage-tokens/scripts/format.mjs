@@ -122,6 +122,29 @@ function quotaRow(view, copy, { detail = false, note = true, legend = true } = {
 }
 
 // 缓存命中：命中（缓存读取）token 数占输入 token 的比例。
+// 会话口径：默认只算主对话；并入时把子代理的 token 加进会话，命中率按并入后的输入重算。步数不并入（步 = 主对话请求数）。
+// 子代理用量不可用（旧版库）时视同关闭。
+export function sessionScope(snapshot, { includeSubagents = false } = {}) {
+  const session = snapshot?.session ?? null;
+  const subagents = snapshot?.subagents ?? null;
+  if (!session || !includeSubagents || !subagents) return { session, subagents, merged: false };
+  const input = session.inputTokens + subagents.inputTokens;
+  const cacheRead = session.cacheReadTokens + subagents.cacheReadTokens;
+  return {
+    session: {
+      ...session,
+      inputTokens: input,
+      outputTokens: session.outputTokens + subagents.outputTokens,
+      reasoningTokens: session.reasoningTokens + subagents.reasoningTokens,
+      cacheReadTokens: cacheRead,
+      cacheHitRate: input > 0 ? cacheRead / input : null,
+      totalTokens: session.totalTokens + subagents.totalTokens,
+    },
+    subagents,
+    merged: true,
+  };
+}
+
 const count = (value) => (Number.isFinite(value) ? compact(value) : DASH);
 const hitRate = (value) => `${formatPercent(value)}%`;
 
@@ -153,10 +176,12 @@ const chinese = {
     `首字 ${formatDuration(view.ttftMs)} · 本轮耗时 ${formatDuration(view.elapsedMs)}`,
     quotaRow(view, chinese, { detail: true }),
   ],
+  // 合计行之后是子代理行：只在确有子代理且数据可用时出现；并入时合计行写明口径。
   tokenRows: (view) => [
     `本轮 输入 ${count(view.turn?.inputTokens)} · 输出 ${count(view.turn?.outputTokens)} · 缓存命中 ${count(view.turn?.cacheReadTokens)}（${hitRate(view.turn?.cacheHitRate)}）`,
     `会话 输入 ${count(view.session?.inputTokens)} · 输出 ${count(view.session?.outputTokens)} · 缓存命中 ${count(view.session?.cacheReadTokens)}（${hitRate(view.session?.cacheHitRate)}）`,
-    `会话合计 ${count(view.session?.totalTokens)} tok`,
+    `会话合计${view.merged ? "（含子代理）" : ""} ${count(view.session?.totalTokens)} tok`,
+    ...(view.subagents?.sessions > 0 ? [`子代理 ${view.subagents.sessions} 个 · ${count(view.subagents.totalTokens)} tok`] : []),
   ],
 };
 
@@ -183,7 +208,8 @@ const english = {
   tokenRows: (view) => [
     `Turn in ${count(view.turn?.inputTokens)} · out ${count(view.turn?.outputTokens)} · cached ${count(view.turn?.cacheReadTokens)} (${hitRate(view.turn?.cacheHitRate)})`,
     `Session in ${count(view.session?.inputTokens)} · out ${count(view.session?.outputTokens)} · cached ${count(view.session?.cacheReadTokens)} (${hitRate(view.session?.cacheHitRate)})`,
-    `Session total ${count(view.session?.totalTokens)} tok`,
+    `${view.merged ? "Session total (incl. subagents)" : "Session total"} ${count(view.session?.totalTokens)} tok`,
+    ...(view.subagents?.sessions > 0 ? [`Subagents ${view.subagents.sessions} · ${count(view.subagents.totalTokens)} tok`] : []),
   ],
 };
 
