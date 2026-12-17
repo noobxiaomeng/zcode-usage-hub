@@ -181,6 +181,16 @@ test("subagents stay separate by default and merge into the token chip only whil
   assertLimits(on);
 });
 
+test("with the setting on, a session without subagents looks exactly like off", async (t) => {
+  const h = await setup(t, { fx: seededDb(), settings: { values: { includeSubagents: true } } });
+  assert.equal(h.last("sess-a").text, "2.2k tok · 命中 90%");
+  assert.equal(h.last("sess-a").tooltip, [
+    "本轮 输入 2k · 输出 150 · 缓存命中 1.8k（90%）", "会话 输入 2k · 输出 150 · 缓存命中 1.8k（90%）", "会话合计 2.2k tok", "", "点击打开 Token 面板 →",
+  ].join("\n"));
+  const payload = await h.views.get("token-dashboard").tools.snapshot.run({}, { view: { sessionId: "sess-a" } });
+  assert.equal(payload.includeSubagents, false);
+});
+
 test("a setting of includeSubagents without subagent data behaves like off", async (t) => {
   const fx = subagentDb();
   fx.db.exec("DROP TABLE session");
