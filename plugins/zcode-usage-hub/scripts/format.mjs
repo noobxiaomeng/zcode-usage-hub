@@ -110,6 +110,11 @@ export function tokenStatusText({ totalTokens, cacheHitRate }, copy) {
   return fitStatus(copy.tokenCandidates({ total: compact(totalTokens), shortTotal: compactWhole(totalTokens), hit: wholePercent(cacheHitRate) }));
 }
 
+// 子代理胶囊：个数与合计 token（X tok 只算已完成的子代理请求）。没有子代理时由调用方把胶囊整个隐藏。
+export function subagentStatusText({ sessions, totalTokens }, copy) {
+  return fitStatus(copy.subagentCandidates({ count: sessions, total: compact(totalTokens), shortTotal: compactWhole(totalTokens) }));
+}
+
 // 备注与 stale 图例是可以让出的装饰：放不下时先去备注、再去图例（数值上的 * 保留）。detail 取带全部窗口的长文案。
 function quotaRow(view, copy, { detail = false, note = true, legend = true } = {}) {
   const { lang } = copy;
@@ -183,6 +188,17 @@ const chinese = {
     `会话合计${view.merged ? "（含子代理）" : ""} ${count(view.session?.totalTokens)} tok`,
     ...(view.subagents?.sessions > 0 ? [`子代理 ${view.subagents.sessions} 个 · ${count(view.subagents.totalTokens)} tok`] : []),
   ],
+  openSubagents: "点击打开子代理面板 →",
+  // 由宽到窄：带单位 → 去掉单位 → 「子代理」缩成「子」
+  subagentCandidates: ({ count, total, shortTotal }) => [
+    `子代理 ${count} · ${total} tok`, `子代理 ${count} · ${shortTotal}`, `子 ${count} · ${total} tok`, `子 ${count} · ${shortTotal}`,
+  ],
+  // 子代理胶囊的卡片：个数与步数、输入输出、缓存命中与合计
+  subagentRows: (view) => [
+    `子代理 ${view.subagents.sessions} 个 · ${view.subagents.requests} 步`,
+    `输入 ${count(view.subagents.inputTokens)} · 输出 ${count(view.subagents.outputTokens)} · 思考 ${count(view.subagents.reasoningTokens)}`,
+    `缓存命中 ${count(view.subagents.cacheReadTokens)}（${hitRate(view.subagents.cacheHitRate)}） · 合计 ${count(view.subagents.totalTokens)} tok`,
+  ],
 };
 
 // 英文卡片与中文同为 4 行，速率行不带均速。
@@ -210,6 +226,13 @@ const english = {
     `Session in ${count(view.session?.inputTokens)} · out ${count(view.session?.outputTokens)} · cached ${count(view.session?.cacheReadTokens)} (${hitRate(view.session?.cacheHitRate)})`,
     `${view.merged ? "Session total (incl. subagents)" : "Session total"} ${count(view.session?.totalTokens)} tok`,
     ...(view.subagents?.sessions > 0 ? [`Subagents ${view.subagents.sessions} · ${count(view.subagents.totalTokens)} tok`] : []),
+  ],
+  openSubagents: "Open subagent panel →",
+  subagentCandidates: ({ count, total, shortTotal }) => [`Sub ${count} · ${total} tok`, `Sub ${count} · ${shortTotal}`],
+  subagentRows: (view) => [
+    `Subagents ${view.subagents.sessions} · ${view.subagents.requests} steps`,
+    `In ${count(view.subagents.inputTokens)} · out ${count(view.subagents.outputTokens)} · reasoning ${count(view.subagents.reasoningTokens)}`,
+    `Cached ${count(view.subagents.cacheReadTokens)} (${hitRate(view.subagents.cacheHitRate)}) · total ${count(view.subagents.totalTokens)} tok`,
   ],
 };
 
@@ -245,4 +268,11 @@ export function tokenTooltipText(view, copy) {
   const rows = copy.tokenRows(view);
   const ladder = rows.map((_, kept) => rows.slice(0, kept + 1)).reverse();
   return composeCard(ladder, rows[0], copy.openTokens);
+}
+
+// 子代理卡片：个数与步数、输入输出、缓存命中与合计；放不下时自下而上让行。
+export function subagentTooltipText({ subagents }, copy) {
+  const rows = copy.subagentRows({ subagents });
+  const ladder = rows.map((_, kept) => rows.slice(0, kept + 1)).reverse();
+  return composeCard(ladder, rows[0], copy.openSubagents);
 }
